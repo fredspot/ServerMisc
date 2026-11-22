@@ -39,6 +39,28 @@ import sys
 import urllib.error
 import urllib.request
 
+def _load_dotenv():
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    for env_path in (os.path.join(script_dir, ".env"), "/home/fleur/ServerMisc/.env"):
+        if not os.path.isfile(env_path):
+            continue
+        try:
+            with open(env_path, "r", encoding="utf-8") as f:
+                for raw in f:
+                    line = raw.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip('"').strip("'")
+                    os.environ.setdefault(k, v)
+        except OSError:
+            pass
+        break
+
+
+_load_dotenv()
+
 # --------------------------------------------------------------------------- Constants
 SERVER_DEFAULT = os.environ.get("MEDIA_SERVER", "192.168.2.55")
 SSH_USER_DEFAULT = os.environ.get("MEDIA_SSH_USER", "fred")
