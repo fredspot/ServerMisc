@@ -1,0 +1,397 @@
+# Alert rules: they fire only on SUSTAINED conditions (a single failed probe
+# never pages anyone). Thresholds are starting points; tune after a week of
+# real data in Grafana.
+#
+# Severity: critical = something viewers feel right now; warning = degraded or
+# needs attention soon.
+
+groups:
+  - name: funnel
+    rules:
+      - alert: FunnelDown
+        # 3 of the last 5 one-minute probes failed. The 5-minute window is why a
+        # single blip (the usual 1-missed-check pattern) does not alert.
+        expr: avg_over_time(media_funnel_probe_success[5m]) <= 0.4
+        labels: {severity: critical}
+        annotations:
+          summary: "Public Funnel unreachable over {{ $labels.family }}"
+          description: "At least 3 of the last 5 one-minute probes to the public Funnel URL failed over {{ $labels.family }}. Viewers connecting that way cannot load Jellyfin. The Jellyfin container itself may still be fine."
+
+      - alert: FunnelUnreachableFromOutside
+        # check-host.net fetches the public URL from ~5 places worldwide every 10 min;
+        # fires when at least half failed on two checks in a row. This is the view that
+        # the server's own probes cannot give.
+        expr: max_over_time(media_external_probe_success_ratio[20m]) < 0.5
+        labels: {severity: critical}
+        annotations:
+          summary: "Public Funnel URL fails from outside"
+          description: "Fewer than half of the outside check locations could load the public URL on two checks in a row (see the incident journal for which places)."
+
+      - alert: FunnelSlowResponse
+        expr: avg_over_time(media_funnel_probe_ttfb_seconds[10m]) > 3
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Funnel is slow to respond ({{ $labels.family }})"
+          description: "Average time to first byte over the last 10 minutes is {{ $value | humanizeDuration }}. Pages will feel sluggish."
+
+      - alert: FunnelThroughputLow
+        # Measured from this server through its own public URL, so it covers the
+        # same upload path to the Tailscale ingress that remote viewers use.
+        expr: avg_over_time(media_funnel_throughput_mbps[30m]) < 3
+        labels: {severity: warning}
+        annotations:
+          summary: "Funnel throughput is low ({{ $labels.family }})"
+          description: "A multi-MB read through the public Funnel averaged {{ $value | printf \"%.1f\" }} Mbps over 30 minutes. A 1080p stream needs roughly 6-10 Mbps, so remote viewers will buffer."
+
+      - alert: FunnelProbeMisconfigured
+        expr: media_funnel_probe_config_error == 1
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Funnel probe asset is missing"
+          description: "The static web asset used by the Funnel probe is gone (Jellyfin upgrade?). Set FUNNEL_PROBE_PATH on media-exporter."
+
+      - alert: FunnelDisabled
+        expr: media_tailscale_funnel_enabled == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Tailscale Funnel is switched off"
+          description: "`tailscale funnel status` no longer reports Funnel on. Remote users cannot connect."
+
+  - name: network
+    rules:
+      - alert: InternetDown
+        expr: media_ping_loss_ratio{target="1.1.1.1"} >= 0.99
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "Server cannot reach the internet"
+          description: "100% packet loss to 1.1.1.1 for 3 minutes. If the router is also unreachable the problem is inside the house; otherwise it is the ISP."
+
+      - alert: PacketLossInternet
+        expr: media_ping_loss_ratio{target="1.1.1.1"} > 0.05 and media_ping_loss_ratio{target="1.1.1.1"} < 0.99
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Packet loss to the internet"
+          description: "{{ $value | humanizePercentage }} packet loss to 1.1.1.1 for 5 minutes. Streams will stutter."
+
+      - alert: PacketLossGateway
+        expr: media_ping_loss_ratio{target="gateway"} > 0.02
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Packet loss to the router"
+          description: "{{ $value | humanizePercentage }} packet loss to the home router. Check the server's cable/port and the router."
+
+      - alert: HighLatencyInternet
+        expr: media_ping_rtt_ms{target="1.1.1.1"} > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "High latency to the internet"
+          description: "Average RTT to 1.1.1.1 is {{ $value | printf \"%.0f\" }} ms."
+
+      - alert: UplinkSaturated
+        expr: media_uplink_mbps / media_uplink_capacity_mbps > 0.85
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Upload link is nearly full"
+          description: "Using {{ $value | humanizePercentage }} of the measured upload capacity. Remote viewers will start buffering."
+
+      - alert: RemoteDemandExceedsUplink
+        expr: (media_remote_demand_bps / 1e6) > 0.8 * media_uplink_capacity_mbps
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Remote streams need more upload than the link has"
+          description: "Remote viewers need {{ $value | printf \"%.0f\" }} Mbps of upload; the measured capacity is lower than that with headroom."
+
+      - alert: TailscaleDown
+        expr: media_tailscale_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Tailscale is not running"
+          description: "Tailscale backend state is not Running. Funnel and tailnet access are down."
+
+      - alert: TailscaleHealthWarnings
+        expr: media_tailscale_health_warnings > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Tailscale reports health warnings"
+          description: "Run `docker exec tailscale tailscale status` to see them."
+
+      - alert: TailscaleRelayFlapping
+        # Funnel ingress nodes reach this server THROUGH its home relay, so each flip can cut streams.
+        expr: increase(media_tailscale_relay_changes_total[1h]) >= 3
+        labels: {severity: warning}
+        annotations:
+          summary: "Tailscale keeps switching its home relay"
+          description: "{{ $value | printf \"%.0f\" }} home DERP changes in the last hour (nyc/tor are a latency tie). Funnel viewers can lose their stream at each flip."
+
+      - alert: FunnelIngressUnreachable
+        expr: media_tailscale_ingress_reachable == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Funnel ingress node {{ $labels.peer }} does not answer"
+          description: "tailscale ping to the Funnel ingress node fails. Remote viewers routed through it cannot connect."
+
+  - name: streaming
+    rules:
+      - alert: SessionStalled
+        expr: media_session_stalled_seconds > 60
+        for: 15s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }} is stuck buffering on {{ $labels.device }}"
+          description: "Playback position has not moved for {{ $value | humanizeDuration }} ({{ $labels.method }} over {{ $labels.network }})."
+
+      - alert: SessionLostContact
+        expr: media_session_checkin_age_seconds > 180
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }}'s player stopped reporting on {{ $labels.device }}"
+          description: "No playback progress for {{ $value | humanizeDuration }} (network: {{ $labels.network }}). The client probably lost its connection."
+
+      - alert: ProgressReportsCutOff
+        expr: increase(media_jellyfin_log_events_total{event="progress_cutoff"}[15m]) >= 5
+        labels: {severity: warning}
+        annotations:
+          summary: "Players' progress reports are being cut off"
+          description: "{{ $value | printf \"%.0f\" }} requests ended mid-upload in 15 minutes. Remote clients are losing their connection mid-request."
+
+      - alert: JellyfinDown
+        expr: media_jellyfin_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Jellyfin is not answering"
+          description: "Local /health has failed for 2 minutes."
+
+      - alert: JellyfinApiFailing
+        expr: media_jellyfin_api_ok == 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Monitoring cannot use the Jellyfin API"
+          description: "GET /Sessions is not returning 200 (API key revoked?). Stall detection is blind."
+
+      - alert: GpuProbeFailing
+        # probe runs every 5 min; all samples in 10 min failed => 2 probes in a row
+        expr: max_over_time(media_gpu_probe_success[10m]) == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "GPU transcoding is failing"
+          description: "A forced test transcode failed twice in a row. Anyone who needs transcoding will see errors or endless buffering."
+
+      - alert: TranscodeSlow
+        expr: avg_over_time(media_gpu_probe_speed_x[10m]) < 1.2
+        labels: {severity: warning}
+        annotations:
+          summary: "Transcoding is barely faster than realtime"
+          description: "Test transcode ran at {{ $value | printf \"%.2f\" }}x realtime. Below 1x playback cannot keep up."
+
+      - alert: TranscodeSlowStart
+        expr: avg_over_time(media_gpu_probe_first_segment_seconds[10m]) > 10
+        labels: {severity: warning}
+        annotations:
+          summary: "Transcodes take a long time to start"
+          description: "First segment took {{ $value | printf \"%.1f\" }} s on average."
+
+      - alert: DirectReadFailing
+        expr: max_over_time(media_direct_read_success[10m]) == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Reading from the media disk through Jellyfin fails"
+          description: "A 20 MB test read failed twice in a row."
+
+      - alert: DirectReadSlow
+        expr: avg_over_time(media_direct_read_mbytes_per_second[10m]) < 30
+        labels: {severity: warning}
+        annotations:
+          summary: "Media disk reads are slow"
+          description: "Random 20 MB reads average {{ $value | printf \"%.0f\" }} MB/s."
+
+  - name: server
+    rules:
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Monitoring target {{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }}."
+
+      - alert: ExporterLoopStale
+        expr: |
+          (time() - media_exporter_loop_last_success_timestamp_seconds{loop!~"playback|throughput|upload"} > 300)
+          or (time() - media_exporter_loop_last_success_timestamp_seconds{loop=~"playback|throughput|upload"} > 7200)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "media-exporter loop '{{ $labels.loop }}' is failing"
+          description: "No successful run for {{ $value | humanizeDuration }}. Check `docker logs media-exporter`."
+
+      - alert: ContainerUnhealthy
+        expr: media_container_unhealthy == 1
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Container {{ $labels.name }} is unhealthy"
+          description: "Its Docker healthcheck has been failing for 3 minutes."
+
+      - alert: CriticalContainerDown
+        expr: media_container_running{name=~"jellyfin|tailscale"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Container {{ $labels.name }} is not running"
+          description: "{{ $labels.name }} has been down for 2 minutes."
+
+      - alert: ContainerStopped
+        expr: media_container_running{name=~"qbittorrent|radarr|sonarr|seerr|jellylog|jackett|nordvpn|bazarr|audiobookshelf|fladder|prometheus|grafana"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Container {{ $labels.name }} is not running"
+          description: "{{ $labels.name }} has been down for 5 minutes."
+
+      - alert: ContainerRestartLoop
+        expr: delta(media_container_restart_count[30m]) >= 3
+        labels: {severity: warning}
+        annotations:
+          summary: "Container {{ $labels.name }} keeps restarting"
+          description: "{{ $value | printf \"%.0f\" }} automatic restarts in 30 minutes."
+
+      - alert: DiskSpaceLow
+        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage1"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/storage1"} < 0.10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Less than 10% free on {{ $labels.mountpoint }}"
+          description: "{{ $value | humanizePercentage }} free."
+
+      - alert: DiskSpaceCritical
+        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage1"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/storage1"} < 0.03
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Less than 3% free on {{ $labels.mountpoint }}"
+          description: "{{ $value | humanizePercentage }} free."
+
+      - alert: MediaDiskLatencyHigh
+        expr: |
+          rate(node_disk_read_time_seconds_total{device="sda"}[5m]) / rate(node_disk_reads_completed_total{device="sda"}[5m]) > 0.15
+          and rate(node_disk_reads_completed_total{device="sda"}[5m]) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Media disk reads are slow (high latency)"
+          description: "Average read latency on sda is {{ $value | humanizeDuration }}."
+
+      - alert: MediaDiskSaturated
+        expr: rate(node_disk_io_time_seconds_total{device="sda"}[5m]) > 0.95
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Media disk is busy nearly 100% of the time"
+          description: "Heavy downloads/scans may be starving playback."
+
+      - alert: SmartFailing
+        expr: smartctl_device_smart_status == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "SMART reports drive {{ $labels.device }} is failing"
+          description: "Back up the data and replace the drive."
+
+      - alert: SmartBadSectors
+        # All of these are 0 on the media drive today; any increase is an early warning.
+        expr: smartctl_device_attribute{attribute_value_type="raw",attribute_name=~"Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Reported_Uncorrect|UDMA_CRC_Error_Count"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Drive {{ $labels.device }} reports {{ $labels.attribute_name }} = {{ $value | printf \"%.0f\" }}"
+          description: "These counters were 0 when monitoring was set up. Check `smartctl -a` and make sure backups are current."
+
+      - alert: DriveTooHot
+        expr: |
+          (smartctl_device_temperature{temperature_type="current",device="sda"} > 55)
+          or (smartctl_device_temperature{temperature_type="current",device="nvme0n1"} > 75)
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Drive {{ $labels.device }} is hot"
+          description: "{{ $value | printf \"%.0f\" }} C."
+
+      - alert: MemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.08
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Server is low on available RAM"
+          description: "{{ $value | humanizePercentage }} of RAM available."
+
+      - alert: CpuSaturated
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "CPU has been above 90% for 10 minutes"
+          description: "Software transcodes or heavy jobs may be starving Jellyfin."
+
+      - alert: GpuHot
+        expr: nvidia_smi_temperature_gpu > 85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "GPU is above 85 C"
+          description: "{{ $value | printf \"%.0f\" }} C."
+
+      - alert: SignalChannelDown
+        expr: alert_relay_signal_ready == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Signal alerts are not working"
+          description: "The Signal gateway is unlinked or unreachable, so alerts are being delivered through ntfy only. Re-link with monitoring/link_signal.sh."
+
+  - name: downloads
+    rules:
+      - alert: QbitApiDown
+        expr: media_qbit_up == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "qBittorrent Web UI is not answering"
+          description: "The exporter cannot log in or read torrent info. Downloads and Radarr/Sonarr grabs may be stuck."
+
+      - alert: QbitDisconnected
+        expr: media_qbit_connected == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "qBittorrent is not connected to the swarm"
+          description: "connection_status has not been 'connected' for 10 minutes (VPN or firewall). Metadata fetches will sit idle."
+
+      - alert: QbitIdleDownloads
+        expr: media_qbit_idle_wanting > 0
+        for: 20m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} torrent(s) want data but are not downloading"
+          description: "Downloading, stalled, or metadata torrents with download speed 0 for 20 minutes. Typical when a magnet never finds peers, or the VPN path is dead."
+
+      - alert: QbitMetadataStuck
+        expr: media_qbit_metadata_stuck > 0
+        for: 20m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} torrent(s) stuck fetching metadata"
+          description: "Still in metadata (the 'loading, nothing happening' state) for more than 10 minutes, for 20 minutes straight."

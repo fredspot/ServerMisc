@@ -1,0 +1,28 @@
+#!/bin/bash
+# Sudo finds this before /usr/bin/systemctl. Stopping the LAN firewall needs
+# the additional passphrase. Every other systemctl command is passed through.
+set -u
+
+real=/usr/bin/systemctl
+gated=0
+verb=""
+
+for arg in "$@"; do
+    case "$arg" in
+        stop|disable|mask|restart|kill) verb="$arg" ;;
+        fleur-lan-contain|fleur-lan-contain.service)
+            [ -n "$verb" ] && gated=1
+            ;;
+    esac
+done
+
+if [ "$gated" -eq 0 ]; then
+    exec "$real" "$@"
+fi
+
+if ! /usr/local/sbin/fleur-lan-contain prompt-grant; then
+    echo "fleur-lan-contain: LAN firewall was not changed" >&2
+    exit 1
+fi
+
+exec "$real" "$@"

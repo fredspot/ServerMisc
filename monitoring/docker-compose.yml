@@ -1,0 +1,226 @@
+# Monitoring stack: Prometheus + Grafana + Alertmanager + custom probes.
+#
+# On the media server this file is included from
+# /home/fleur/media-server/docker-compose.yml (same pattern as ./jellylog):
+#
+#   include:
+#     - path: ./jellylog/docker-compose.yml
+#     - path: ./monitoring/docker-compose.yml
+#       env_file: ./monitoring/.env
+#
+# Start / update ONLY the monitoring services (Jellyfin is never touched):
+#   docker compose up -d prometheus grafana alertmanager node-exporter cadvisor \
+#       nvidia-gpu-exporter smartctl-exporter media-exporter alert-relay signal-cli-rest-api
+#
+# Secrets live in monitoring/.env (mode 660, group fleur). Config files in this
+# folder are world-readable on purpose (the containers run as unprivileged
+# users) and must never contain secrets.
+#
+# Grafana is published on the LAN/tailnet port 3000 only. It is NOT in the
+# Tailscale Funnel serve config. Do NOT enable Jellyfin's built-in /metrics:
+# Funnel proxies "/" publicly and it would be exposed.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    container_name: prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=6GB
+      - --web.enable-lifecycle
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 1g
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana:
+    image: grafana/grafana:13.2.5
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      TZ: America/Toronto
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in monitoring/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/streaming-experience.json
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/dashboards:ro
+    depends_on:
+      - prometheus
+    mem_limit: 512m
+    logging: *logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.34.2
+    container_name: alertmanager
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    mem_limit: 128m
+    logging: *logging
+
+  # Host metrics (CPU, RAM, disk latency, network). Host network so the
+  # network and disk counters are the real host ones.
+  node-exporter:
+    image: prom/node-exporter:v1.12.1
+    container_name: node-exporter
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=:9100
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containers/.+)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 128m
+    logging: *logging
+
+  # Per-container CPU / RAM. Only reachable by Prometheus on the stack network.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.60.6
+    container_name: cadvisor
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/kmsg
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --disable_metrics=percpu,sched,tcp,udp,advtcp,hugetlb,referenced_memory,cpu_topology,resctrl,process
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    mem_limit: 512m
+    logging: *logging
+
+  # GTX 1060: utilisation, encoder sessions, temperature, power.
+  # Same GPU reservation Jellyfin uses.
+  nvidia-gpu-exporter:
+    image: ghcr.io/utkuozdemir/nvidia_gpu_exporter:1.17.0
+    container_name: nvidia-gpu-exporter
+    restart: unless-stopped
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu, utility]
+    mem_limit: 128m
+    logging: *logging
+
+  # SMART health + temperature for the media HDD (sda) and the system NVMe.
+  smartctl-exporter:
+    image: quay.io/prometheuscommunity/smartctl-exporter:v0.15.0
+    container_name: smartctl-exporter
+    restart: unless-stopped
+    user: root
+    cap_add:
+      - SYS_RAWIO
+      - SYS_ADMIN
+    devices:
+      - /dev/sda
+      - /dev/nvme0n1
+    command:
+      - --smartctl.device=/dev/sda
+      - --smartctl.device=/dev/nvme0n1
+    mem_limit: 128m
+    logging: *logging
+
+  # Custom probes: what viewers actually experience (see media-exporter/).
+  # Host network: it must use the host's real IPv4/IPv6 path to the Funnel,
+  # read the uplink counters, ping the router and talk to Jellyfin on :8096.
+  media-exporter:
+    build: ./media-exporter
+    image: media-exporter:local
+    container_name: media-exporter
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: America/Toronto
+      JELLYFIN_URL: http://127.0.0.1:8096
+      JELLYFIN_API_KEY: ${JELLYFIN_MONITOR_API_KEY:?set JELLYFIN_MONITOR_API_KEY in monitoring/.env}
+      FUNNEL_HOST: ${FUNNEL_HOST:-fleur.skink-sirius.ts.net}
+      LISTEN_PORT: "9877"
+      LOG_DIR: /jellyfin-logs
+      TAILSCALE_CONTAINER: tailscale
+      EVENTS_FILE: /data/events.jsonl
+      QBIT_URL: http://127.0.0.1:8080
+      QBIT_USER: ${QBIT_USER:-}
+      QBIT_PASSWORD: ${QBIT_PASSWORD:-}
+    volumes:
+      - exporter-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /home/fleur/media-server/jellyfin/config/log:/jellyfin-logs:ro
+    mem_limit: 256m
+    logging: *logging
+
+  # Always-connected Signal gateway. Link it ONCE (monitoring/link_signal.sh);
+  # the link then lives in the signal-data volume.
+  signal-cli-rest-api:
+    image: bbernhard/signal-cli-rest-api:0.101
+    container_name: signal-cli-rest-api
+    restart: unless-stopped
+    environment:
+      MODE: json-rpc
+    volumes:
+      - signal-data:/home/.local/share/signal-cli
+    mem_limit: 768m
+    logging: *logging
+
+  # Alertmanager webhook -> Signal (primary), ntfy.sh (fallback).
+  alert-relay:
+    build: ./alert-relay
+    image: alert-relay:local
+    container_name: alert-relay
+    restart: unless-stopped
+    environment:
+      TZ: America/Toronto
+      SIGNAL_API: http://signal-cli-rest-api:8080
+      SIGNAL_NUMBER: ${SIGNAL_NUMBER:-}
+      SIGNAL_RECIPIENT: ${SIGNAL_RECIPIENT:-}
+      NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
+      NTFY_TOPIC: ${NTFY_TOPIC:?set NTFY_TOPIC in monitoring/.env}
+      GRAFANA_URL: ${GRAFANA_URL:-http://192.168.2.55:3000}
+    depends_on:
+      - signal-cli-rest-api
+    mem_limit: 96m
+    logging: *logging
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  alertmanager-data:
+  signal-data:
+  exporter-data:

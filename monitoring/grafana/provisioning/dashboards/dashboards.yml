@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: media-server
+    orgId: 1
+    folder: Media server
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /dashboards

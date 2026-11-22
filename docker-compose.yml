@@ -1,0 +1,232 @@
+services:
+  vpn:
+    image: qmcgaw/gluetun:latest
+    container_name: nordvpn
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - VPN_SERVICE_PROVIDER=nordvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${NORDLYNX_PRIVATE_KEY}
+      - SERVER_COUNTRIES=Canada
+      - SERVER_CITIES=Montreal
+      - SERVER_CATEGORIES=P2P
+      - FIREWALL_OUTBOUND_SUBNETS=192.168.2.55/32
+      - TZ=America/Toronto
+      - UPDATER_PERIOD=24h
+    ports:
+      - 8080:8080
+      - 9117:9117
+      - 6881:6881
+      - 6881:6881/udp
+    labels:
+      - "autoheal=true"
+    restart: unless-stopped
+
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: tailscale
+    network_mode: host
+    environment:
+      - TS_AUTHKEY=${TAILSCALE_KEY}
+      - TS_HOSTNAME=fleur
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_ACCEPT_DNS=true
+      - TS_USERSPACE=false
+      - TS_SERVE_CONFIG=/config/serve-config.json
+    volumes:
+      - tailscale-data:/var/lib/tailscale
+      - ./tailscale:/config
+      - /etc/localtime:/etc/localtime:ro
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    devices:
+      - /dev/net/tun
+    restart: unless-stopped
+
+  qbittorrent:
+    image: linuxserver/qbittorrent
+    container_name: qbittorrent
+    network_mode: "service:vpn"
+    depends_on:
+      - vpn
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+      - WEBUI_PORT=8080
+    volumes:
+      - /home/fleur/media-server/qbittorrent/config:/config
+      - /home/fleur/media-server/qbittorrent/downloads:/downloads
+      - /home/fleur/media-server/audiobookshelf/audiobooks:/audiobooks
+    healthcheck:
+      # Check 1: qbittorrent Web UI is accessible | Check 2: Internet connectivity via VPN
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/api/v2/app/version || exit 1 && curl -f https://www.google.com || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 2m
+    labels:
+      - "autoheal=true"
+    restart: unless-stopped
+
+  jackett:
+    image: linuxserver/jackett
+    container_name: jackett
+    network_mode: "service:vpn"  # Routes through VPN
+    depends_on:
+      - vpn
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+    volumes:
+      - /home/fleur/media-server/jackett/config:/config
+      - /home/fleur/media-server/jackett/downloads:/downloads
+    healthcheck:
+      # Check 1: Web UI on 9117 | Check 2: Internet via Cloudflare
+      test: ["CMD-SHELL", "curl -f http://localhost:9117 || exit 1 && curl -f https://1.1.1.1 || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      - "autoheal=true"
+    restart: unless-stopped
+
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    environment:
+      - TZ=America/Toronto
+    ports:
+      - 13378:80
+    volumes:
+      - /home/fleur/media-server/audiobookshelf/config:/config
+      - /home/fleur/media-server/audiobookshelf/audiobooks:/audiobooks
+      - /home/fleur/media-server/audiobookshelf/podcasts:/podcasts
+    restart: unless-stopped
+
+  sonarr:
+    image: linuxserver/sonarr
+    container_name: sonarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    volumes:
+      - /home/fleur/media-server/sonarr/config:/config
+      - /home/fleur/media-server/qbittorrent/downloads:/downloads
+      - /mnt/media/tv:/tv
+    ports:
+      - 8989:8989
+    restart: unless-stopped
+
+  radarr:
+    image: linuxserver/radarr
+    container_name: radarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    volumes:
+      - /home/fleur/media-server/radarr/config:/config
+      - /home/fleur/media-server/qbittorrent/downloads:/downloads
+      - /mnt/media/movies:/movies
+    ports:
+      - 7878:7878
+    restart: unless-stopped
+
+  jellyfin:
+    image: jellyfin/jellyfin
+    container_name: jellyfin
+    user: "1000:1000"
+    init: true
+    labels:
+      - "autoheal=true"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu, video]
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/lib/jellyfin-ffmpeg/ffmpeg -v error -f lavfi -i testsrc=s=64x64:d=1 -c:v h264_nvenc -f null - || exit 1"]
+      interval: 2m
+      timeout: 15s
+      retries: 2
+      start_period: 30s
+    volumes:
+      - /home/fleur/media-server/jellyfin/config:/config
+      - /home/fleur/media-server/jellyfin/cache:/cache
+      - /mnt/media/tv:/tv
+      - /mnt/media/movies:/movies
+    ports:
+      - 8096:8096
+      - 8920:8920
+    restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+
+  fladder:
+    image: ghcr.io/donutware/fladder:latest
+    container_name: fladder
+    ports:
+      - 1234:80
+    restart: unless-stopped
+
+  bazarr:
+    image: linuxserver/bazarr
+    container_name: bazarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+    volumes:
+      - /home/fleur/media-server/bazarr/config:/config
+      - /mnt/media/tv:/tv
+      - /mnt/media/movies:/movies
+    ports:
+      - 6767:6767
+    restart: unless-stopped
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    container_name: seerr
+    environment:
+      - TZ=America/Toronto
+      - PORT=5055
+    volumes:
+      - /home/fleur/media-server/seerr/config:/app/config
+    ports:
+      - 5055:5055
+    restart: unless-stopped
+
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: autoheal
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=autoheal
+    restart: unless-stopped
+
+volumes:
+  tailscale-data:

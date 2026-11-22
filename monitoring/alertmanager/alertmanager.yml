@@ -1,0 +1,22 @@
+route:
+  receiver: relay
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 6h
+
+receivers:
+  - name: relay
+    webhook_configs:
+      - url: http://alert-relay:8080/alert
+        send_resolved: true
+        max_alerts: 10
+
+# A bigger problem hides its symptoms so one outage is one message.
+inhibit_rules:
+  - source_matchers: [alertname="JellyfinDown"]
+    target_matchers: [alertname=~"Session.*|GpuProbe.*|Transcode.*|DirectRead.*|JellyfinApi.*"]
+  - source_matchers: [alertname="FunnelDown"]
+    target_matchers: [alertname=~"FunnelSlowResponse|FunnelThroughputLow"]
+  - source_matchers: [alertname="InternetDown"]
+    target_matchers: [alertname=~"Funnel.*|PacketLoss.*|HighLatency.*|Uplink.*|Tailscale.*|SignalChannelDown"]

@@ -1,0 +1,110 @@
+# Access stack: home reverse proxy (Caddy) + DuckDNS updater (+ gatekeeper later).
+#
+# On the media server this file is included from
+# /home/fleur/media-server/docker-compose.yml (same pattern as ./monitoring):
+#
+#   include:
+#     - path: ./access/docker-compose.yml
+#       env_file: ./access/.env
+#
+# Start / update ONLY these services (Jellyfin is never touched):
+#   docker compose up -d caddy duckdns gatekeeper
+#
+# Secrets live in access/.env (mode 660, group fleur). Config files in this
+# folder are world-readable on purpose and must never contain secrets.
+#
+# Design notes:
+# - Caddy is the ONLY thing reachable from the internet (router forwards TCP
+#   443 to 192.168.2.55). It binds to 192.168.2.55 specifically because the
+#   Tailscale daemon already holds :443 on its own tailnet addresses.
+# - Default is CLOSED: requests that are not explicitly allowed get their
+#   connection dropped with no response.
+# - Certificates come from Let's Encrypt via TLS-ALPN-01 on 443 (port 80 is
+#   not forwarded). Keep the caddy-data volume: it holds the certificates.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - PROBE_SECRET=${PROBE_SECRET:?set PROBE_SECRET in access/.env}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - gatekeeper
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 192.168.2.55 443 || exit 1"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  duckdns:
+    build: ./duckdns
+    image: duckdns-updater:local
+    container_name: duckdns
+    restart: unless-stopped
+    user: "65534:65534"
+    environment:
+      - DUCKDNS_DOMAIN=${DUCKDNS_DOMAIN:?set DUCKDNS_DOMAIN in access/.env}
+      - DUCKDNS_TOKEN=${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in access/.env}
+      - INTERVAL=300
+    volumes:
+      - duckdns-state:/state
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD-SHELL", "[ -n \"$(find /state/duckdns.json -mmin -15 2>/dev/null)\" ] && grep -q '\"update_ok\":1' /state/duckdns.json"]
+      interval: 2m
+      timeout: 10s
+      retries: 2
+      start_period: 1m
+
+  # Decides who may reach Jellyfin through Caddy. Only :8098 is published, and
+  # only on loopback (Caddy asks it "is this IP allowed?" for every request).
+  # :9100 (metrics) stays on the compose network for Prometheus.
+  gatekeeper:
+    build: ./gatekeeper
+    image: access-gatekeeper:local
+    container_name: gatekeeper
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8098:8098"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - TTL_DAYS=30
+      - LINK_TTL=600
+      - TOTP_REQUIRED=0
+      - JELLYFIN_URL=http://host.docker.internal:8096
+      - ALERT_RELAY_URL=http://alert-relay:8080
+      - JOIN_BASE=https://skink-sirius.duckdns.org
+    volumes:
+      - gatekeeper-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8098/healthz', timeout=3).status == 200 else 1)"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  gatekeeper-data:
+  caddy-data:
+  caddy-config:
+  duckdns-state:

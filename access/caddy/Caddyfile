@@ -1,0 +1,60 @@
+# Home reverse proxy. Default is CLOSED: Caddy asks the gatekeeper whether the
+# visitor's IP is allowed. Denied connections are dropped with no response.
+# The secret /_probe path stays unauthenticated so we can still prove the
+# forward, DNS and certificate from outside.
+{
+	admin off
+	default_bind 192.168.2.55
+	# Never trust client-supplied X-Forwarded-* headers.
+	servers {
+		trusted_proxies static
+		# TCP only: UDP 443 is not forwarded, so do not advertise HTTP/3.
+		protocols h1 h2
+	}
+}
+
+skink-sirius.duckdns.org {
+	log {
+		output stdout
+		format json
+		level INFO
+	}
+
+	handle /_probe/{$PROBE_SECRET} {
+		respond "ok" 200
+	}
+
+	# One-time join links skip the allowlist: this is how a new IP gets on it.
+	handle /join/* {
+		reverse_proxy 127.0.0.1:8098 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Real-IP {client_ip}
+		}
+	}
+
+	handle {
+		forward_auth 127.0.0.1:8098 {
+			uri /check
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Real-IP {client_ip}
+			@denied status 403
+			handle_response @denied {
+				abort
+			}
+		}
+
+		reverse_proxy 127.0.0.1:8096 {
+			header_up Host {host}
+			header_up X-Real-IP {client_ip}
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+				dial_timeout 10s
+			}
+		}
+	}
+}

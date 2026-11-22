@@ -1,0 +1,25 @@
+# Secrets & environment files (keep *.env.example tracked)
+.env
+**/.env
+*.env
+!*.env.example
+!**/.env.example
+
+# Sensitive local data & backups
+*.bin
+access/seeds.json
+
+# Python / tests
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Editor / scratch files
+Untitled
+*.bak
+*.bak-*
+*.swp
+*.swo
+*~
+.DS_Store

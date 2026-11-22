@@ -1,0 +1,13 @@
+[Unit]
+Description=Stop fleur from opening connections to other LAN computers
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fleur-lan-contain apply
+ExecStop=/usr/local/sbin/fleur-lan-contain stop
+
+[Install]
+WantedBy=multi-user.target
