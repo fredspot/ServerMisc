@@ -81,7 +81,10 @@ if [[ "$DO_PULL" == true ]]; then
     git -C "$REPO_DIR" pull --ff-only
 fi
 
-RSYNC_OPTS=(-av --itemize-changes)
+# Ensure synced configs/dashboards remain world-readable for unprivileged
+# containers (Grafana UID 472, Prometheus nobody, etc.) regardless of host umask.
+# Secret files (.env, seeds.json) are always excluded and never touched.
+RSYNC_OPTS=(-av --itemize-changes --chmod=a+rX)
 if [[ "$DRY_RUN" == true ]]; then
     RSYNC_OPTS+=(--dry-run)
     echo "==> DRY RUN (no files will be modified)"
