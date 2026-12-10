@@ -943,7 +943,7 @@ def trigger_jellyfin_refresh(jf_url: str, jf_key: str) -> bool:
         req = urllib.request.Request(
             f"{jf_url.rstrip('/')}/Library/Refresh",
             method="POST",
-            headers={"X-Emby-Token": jf_key},
+            headers={"Authorization": f'MediaBrowser Token="{jf_key}"'},
         )
         with urllib.request.urlopen(req, timeout=10) as r:
             return 200 <= r.status < 300
