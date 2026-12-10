@@ -54,7 +54,7 @@ services:
     mem_limit: 512m
 
   recyclarr:
-    image: ghcr.io/recyclarr/recyclarr:7
+    image: ghcr.io/recyclarr/recyclarr:8
     container_name: recyclarr
     restart: unless-stopped
     user: "1000:1000"
