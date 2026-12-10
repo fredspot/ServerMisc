@@ -94,6 +94,12 @@ class TestExternalSrtCleanup(unittest.TestCase):
         self.assertEqual((lang, forced, hi, junk), ("es", False, False, True))
         self.assertEqual(S.build_clean_srt_name("Show.S01E01", lang, forced, hi), "Show.S01E01.es.srt")
 
+    def test_hindi_vs_hearing_impaired_suffix(self):
+        # Sole '.hi.srt' is Hindi (not Hearing Impaired)
+        self.assertEqual(S.parse_external_srt_suffix(["hi"]), ("hi", False, False, False))
+        # '.en.hi.srt' is English Hearing Impaired
+        self.assertEqual(S.parse_external_srt_suffix(["en", "hi"]), ("en", False, True, False))
+
     def test_rename_and_dedup_external_srts(self):
         with tempfile.TemporaryDirectory() as td:
             vid = os.path.join(td, "Show.S01E01.mkv")

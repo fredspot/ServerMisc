@@ -571,11 +571,14 @@ def read_text_tolerant(path: str) -> str:
 def parse_external_srt_suffix(suffix_tokens: List[str]) -> Tuple[Optional[str], bool, bool, bool]:
     """Parse tokens after video stem (excluding .srt).
     Returns (iso1_lang, is_forced, is_hi, has_numeric_junk).
+    Note: 'hi' is ISO-639-1 for Hindi when it is the only language token (e.g. '.hi.srt'),
+    and Hearing Impaired when paired with another language (e.g. '.en.hi.srt').
     """
     lang: Optional[str] = None
     is_forced = False
     is_hi = False
     has_junk = False
+    saw_hi_token = False
 
     for tok in suffix_tokens:
         t = tok.strip().lower()
@@ -587,8 +590,11 @@ def parse_external_srt_suffix(suffix_tokens: List[str]) -> Tuple[Optional[str], 
         if t in ("forced", "foreign"):
             is_forced = True
             continue
-        if t in ("hi", "sdh", "cc"):
+        if t in ("sdh", "cc"):
             is_hi = True
+            continue
+        if t == "hi":
+            saw_hi_token = True
             continue
         if t in ("default", "alt"):
             continue
@@ -600,6 +606,12 @@ def parse_external_srt_suffix(suffix_tokens: List[str]) -> Tuple[Optional[str], 
                 continue
         # Unknown token
         has_junk = True
+
+    if saw_hi_token:
+        if lang is not None:
+            is_hi = True
+        else:
+            lang = "hi"
 
     return lang, is_forced, is_hi, has_junk
 
