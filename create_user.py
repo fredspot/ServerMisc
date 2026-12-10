@@ -331,6 +331,53 @@ def jf_set_policy(jf_key, user_id, policy):
     )
 
 
+def jf_set_configuration(jf_key, user_id, config):
+    http_json(
+        "POST",
+        "%s/Users/Configuration?userId=%s" % (JELLYFIN_URL, user_id),
+        headers=jf_headers(jf_key),
+        body=config,
+    )
+
+
+def jf_build_playback_defaults(current_config, sub_lang="eng"):
+    """Original-audio + Netflix Smart subtitles:
+    PlayDefaultAudioTrack=True plays the original-language track (enforced by media-sanitizer),
+    while SubtitleMode='Smart' shows subs automatically when audio != sub_lang plus Forced tracks.
+    """
+    cfg = dict(current_config or {})
+    cfg["PlayDefaultAudioTrack"] = True
+    cfg["SubtitleMode"] = "Smart"
+    cfg["SubtitleLanguagePreference"] = sub_lang
+    cfg["RememberAudioSelections"] = True
+    cfg["RememberSubtitleSelections"] = True
+    return cfg
+
+
+def cmd_sync_playback_defaults(jf_key, sub_lang="eng", dry_run=False):
+    users = jf_list_users(jf_key)
+    updated = 0
+    skipped = 0
+    for u in users:
+        name = u.get("Name") or u.get("Id")
+        cfg = u.get("Configuration") or {}
+        cur_sub = (cfg.get("SubtitleLanguagePreference") or "").strip()
+        cur_mode = cfg.get("SubtitleMode") or "Default"
+        # Only update users who still have blank/default subtitle preferences
+        if cur_sub and cur_mode != "Default":
+            skipped += 1
+            print("  [keep]   %-20s (subPref=%r, subMode=%r)" % (name, cur_sub, cur_mode))
+            continue
+        new_cfg = jf_build_playback_defaults(cfg, sub_lang=sub_lang)
+        updated += 1
+        if dry_run:
+            print("  [dryrun] %-20s -> subPref=%r, subMode='Smart', playDefaultAudio=True" % (name, sub_lang))
+        else:
+            jf_set_configuration(jf_key, u["Id"], new_cfg)
+            print("  [update] %-20s -> subPref=%r, subMode='Smart', playDefaultAudio=True" % (name, sub_lang))
+    print("Done: %d updated, %d kept custom." % (updated, skipped))
+
+
 def jf_verify_login(username, password):
     """Run the exact Jellyfin auth check that Gatekeeper (/access) uses, then logout."""
     device = "create-user-verify-" + secrets.token_hex(6)
@@ -587,14 +634,16 @@ def cmd_create_user(args, jf_key, seerr_key):
     jf_user = jf_create_user(jf_key, username, password)
     jf_id = jf_user["Id"]
 
-    # 2. Apply standard non-admin Jellyfin policy
-    print("[2/5] Applying Jellyfin permissions (hidden, non-admin, no delete, %s)..." % selected_lib_names)
+    # 2. Apply standard non-admin Jellyfin policy + Netflix Smart subtitle defaults
+    print("[2/5] Applying Jellyfin permissions & Smart subtitle defaults (%s)..." % selected_lib_names)
     policy = jf_build_standard_policy(
         jf_user.get("Policy"),
         allow_download=allow_download,
         enabled_folder_ids=enabled_folder_ids,
     )
     jf_set_policy(jf_key, jf_id, policy)
+    playback_cfg = jf_build_playback_defaults(jf_user.get("Configuration"), sub_lang=args.sub_lang)
+    jf_set_configuration(jf_key, jf_id, playback_cfg)
 
     # 3. Verify Jellyfin auth (also proves /access portal login will work)
     print("[3/5] Verifying Jellyfin & /access authentication...")
@@ -709,6 +758,16 @@ def parse_args(argv):
         help="Ensure Seerr defaultPermissions and all non-admin users are set to 1080p auto-approve (160).",
     )
     p.add_argument(
+        "--sync-playback-defaults",
+        action="store_true",
+        help="Set Smart subtitle mode & default subtitle language for Jellyfin users who still have blank defaults.",
+    )
+    p.add_argument(
+        "--sub-lang",
+        default="eng",
+        help="Preferred Jellyfin subtitle language ISO-639-2 code (default: eng; e.g. fre, spa).",
+    )
+    p.add_argument(
         "--dry-run",
         action="store_true",
         help="Print planned actions without making any changes.",
@@ -732,6 +791,8 @@ def main(argv=None):
             cmd_list(jf_key, seerr_key)
         elif args.sync_seerr_permissions:
             cmd_sync_seerr_permissions(seerr_key, dry_run=args.dry_run)
+        elif args.sync_playback_defaults:
+            cmd_sync_playback_defaults(jf_key, sub_lang=args.sub_lang, dry_run=args.dry_run)
         else:
             cmd_create_user(args, jf_key, seerr_key)
     except RuntimeError as e:

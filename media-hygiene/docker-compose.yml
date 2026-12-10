@@ -1,0 +1,72 @@
+# Media Hygiene stack: Prowlarr + Recyclarr + Media Track Sanitizer.
+#
+# Included from /home/fleur/media-server/docker-compose.yml:
+#   include:
+#     - path: ./media-hygiene/docker-compose.yml
+#       env_file: ./media-hygiene/.env
+#
+# Start / update ONLY these services:
+#   docker compose up -d --build media-sanitizer prowlarr recyclarr
+
+services:
+  media-sanitizer:
+    build: ./sanitizer
+    image: media-sanitizer:local
+    container_name: media-sanitizer
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      - TZ=America/Toronto
+      - RADARR_URL=http://radarr:7878
+      - SONARR_URL=http://sonarr:8989
+      - JELLYFIN_URL=http://jellyfin:8096
+      - RADARR_API_KEY=${RADARR_API_KEY:-}
+      - SONARR_API_KEY=${SONARR_API_KEY:-}
+      - JELLYFIN_API_KEY=${JELLYFIN_API_KEY:-}
+      - LISTEN_PORT=9878
+      - STATE_DIR=/state
+    volumes:
+      - /mnt/media/movies:/movies
+      - /mnt/media/tv:/tv
+      - media-sanitizer-state:/state
+    ports:
+      - "127.0.0.1:9878:9878"
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9878/healthz', timeout=3).status == 200 else 1)"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Toronto
+    volumes:
+      - /home/fleur/media-server/prowlarr/config:/config
+    ports:
+      - "9696:9696"
+    mem_limit: 512m
+
+  recyclarr:
+    image: ghcr.io/recyclarr/recyclarr:latest
+    container_name: recyclarr
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      - TZ=America/Toronto
+      - CRON_SCHEDULE=@daily
+      - RADARR_API_KEY=${RADARR_API_KEY:-}
+      - SONARR_API_KEY=${SONARR_API_KEY:-}
+    volumes:
+      - /home/fleur/media-server/recyclarr/config:/config
+      - ./recyclarr/recyclarr.yml:/config/recyclarr.yml:ro
+    mem_limit: 256m
+
+volumes:
+  media-sanitizer-state:

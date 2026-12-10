@@ -22,6 +22,7 @@ DO_PULL=false
 DRY_RUN=false
 SYNC_MONITORING=false
 SYNC_ACCESS=false
+SYNC_MEDIA_HYGIENE=false
 SYNC_TAILSCALE=false
 SYNC_SCRIPTS=false
 SYNC_COMPOSE=false
@@ -35,8 +36,9 @@ Options:
   --pull         Run 'git pull --ff-only' in the repo before syncing
   -n, --dry-run  Preview rsync changes without modifying anything
   --monitoring   Sync monitoring/ (Grafana dashboards reload automatically within 30s)
-  --access       Sync access/ (Caddy, Gatekeeper, DuckDNS — preserves .env & seeds.json)
-  --tailscale    Sync tailscale/serve-config.json
+  --access         Sync access/ (Caddy, Gatekeeper, DuckDNS — preserves .env & seeds.json)
+  --media-hygiene  Sync media-hygiene/ (Prowlarr, Recyclarr, Media Track Sanitizer, Bazarr config)
+  --tailscale      Sync tailscale/serve-config.json
   --scripts      Sync jellyfin/qbittorrent cron & helper scripts
   --compose      Sync root docker-compose.yml (opt-in; verify include: lines first)
   --all          Sync monitoring + access + tailscale + scripts (excludes root compose)
@@ -49,13 +51,15 @@ while [[ $# -gt 0 ]]; do
         --pull)        DO_PULL=true ;;
         -n|--dry-run)  DRY_RUN=true ;;
         --monitoring)  SYNC_MONITORING=true; ANY_TARGET=true ;;
-        --access)      SYNC_ACCESS=true; ANY_TARGET=true ;;
-        --tailscale)   SYNC_TAILSCALE=true; ANY_TARGET=true ;;
+        --access)        SYNC_ACCESS=true; ANY_TARGET=true ;;
+        --media-hygiene) SYNC_MEDIA_HYGIENE=true; ANY_TARGET=true ;;
+        --tailscale)     SYNC_TAILSCALE=true; ANY_TARGET=true ;;
         --scripts)     SYNC_SCRIPTS=true; ANY_TARGET=true ;;
         --compose)     SYNC_COMPOSE=true; ANY_TARGET=true ;;
         --all)
             SYNC_MONITORING=true
             SYNC_ACCESS=true
+            SYNC_MEDIA_HYGIENE=true
             SYNC_TAILSCALE=true
             SYNC_SCRIPTS=true
             ANY_TARGET=true
@@ -115,6 +119,17 @@ if [[ "$SYNC_ACCESS" == true ]]; then
         --exclude='__pycache__/' \
         --exclude='*.pyc' \
         "$REPO_DIR/access/" "$TARGET_DIR/access/"
+fi
+
+if [[ "$SYNC_MEDIA_HYGIENE" == true ]]; then
+    echo "==> Syncing media-hygiene/ -> $TARGET_DIR/media-hygiene/"
+    rsync "${RSYNC_OPTS[@]}" \
+        --exclude='.env' \
+        --exclude='state/' \
+        --exclude='__pycache__/' \
+        --exclude='*.pyc' \
+        --exclude='.pytest_cache/' \
+        "$REPO_DIR/media-hygiene/" "$TARGET_DIR/media-hygiene/"
 fi
 
 if [[ "$SYNC_TAILSCALE" == true ]]; then
