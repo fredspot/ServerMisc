@@ -131,7 +131,7 @@ def main():
             print(f"ABORT: Free space ({avail_gb:.1f} GB) is below --min-free-gb ({args.min_free_gb:.0f} GB).", file=sys.stderr)
             sys.exit(1)
 
-        q = api_req("GET", "queue?pageSize=200") or {}
+        q = api_req("GET", "queue?pageSize=200", key) or {}
         queued_ids = {rec.get("movieId") for rec in (q.get("records") or []) if rec.get("movieId")}
         searched = load_searched(args.cooldown_days)
 
