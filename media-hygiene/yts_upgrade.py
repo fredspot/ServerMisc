@@ -18,12 +18,14 @@ import os
 import re
 import shutil
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
 RADARR_URL = os.environ.get("RADARR_URL", "http://127.0.0.1:7878").rstrip("/")
 RADARR_XML = os.environ.get("RADARR_XML", "/home/fleur/media-server/radarr/config/config.xml")
 MEDIA_MOUNT = os.environ.get("MEDIA_MOUNT", "/mnt/media")
+STATE_FILE = os.environ.get("YTS_UPGRADE_STATE", "/tmp/yts_upgrade_searched.json")
 YTS_RE = re.compile(r"\b(yts|yify)\b", re.I)
 
 
@@ -67,12 +69,33 @@ def ensure_tag(label: str, key: str) -> int:
     return created["id"]
 
 
+def load_searched(cooldown_days: float) -> dict:
+    if not os.path.isfile(STATE_FILE):
+        return {}
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        cutoff = time.time() - cooldown_days * 86400
+        return {str(k): float(v) for k, v in data.items() if float(v) >= cutoff}
+    except Exception:
+        return {}
+
+
+def save_searched(state: dict) -> None:
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except OSError:
+        pass
+
+
 def main():
     p = argparse.ArgumentParser(description="Gradual disk-safe YTS -> WEB-DL movie upgrader")
     p.add_argument("--status", action="store_true", help="Show YTS movie count, size, and disk headroom")
     p.add_argument("--tag", action="store_true", help="Tag all YTS movies in Radarr with 'yts-upgrade'")
     p.add_argument("--batch", type=int, default=0, help="Trigger Radarr upgrade search for N YTS movies")
     p.add_argument("--min-free-gb", type=float, default=350.0, help="Abort if free space on /mnt/media is below this GB")
+    p.add_argument("--cooldown-days", type=float, default=7.0, help="Skip YTS movies already searched within N days (default: 7)")
     p.add_argument("--dry-run", action="store_true", help="Preview batch without triggering downloads")
     args = p.parse_args()
 
@@ -108,15 +131,23 @@ def main():
             print(f"ABORT: Free space ({avail_gb:.1f} GB) is below --min-free-gb ({args.min_free_gb:.0f} GB).", file=sys.stderr)
             sys.exit(1)
 
-        chosen = yts[: args.batch]
-        print(f"\nSelected {len(chosen)} movies for upgrade search:")
+        q = api_req("GET", "queue?pageSize=200") or {}
+        queued_ids = {rec.get("movieId") for rec in (q.get("records") or []) if rec.get("movieId")}
+        searched = load_searched(args.cooldown_days)
+
+        eligible = [m for m in yts if m["id"] not in queued_ids and str(m["id"]) not in searched]
+        chosen = eligible[: args.batch]
+        print(f"\nSelected {len(chosen)} fresh movies for upgrade search (skipped {len(yts) - len(eligible)} queued/cooldown):")
         for m in chosen:
             mf = m.get("movieFile") or {}
             sz = mf.get("size", 0) / (1024 ** 3)
             print(f"  - [{m['id']}] {m['title']} ({m.get('year')}) | {sz:.2f} GB | {mf.get('relativePath')}")
 
-        if args.dry_run:
-            print("\n[DRY RUN] No Radarr search triggered.")
+        if args.dry_run or not chosen:
+            if not chosen:
+                print("\nNo eligible YTS movies left outside queue/cooldown.")
+            else:
+                print("\n[DRY RUN] No Radarr search triggered.")
             return
 
         # Ensure selected movies are monitored so Radarr upgrades them
@@ -125,6 +156,10 @@ def main():
             api_req("PUT", "movie/editor", key, {"movieIds": unmon, "monitored": True})
 
         resp = api_req("POST", "command", key, {"name": "MoviesSearch", "movieIds": [m["id"] for m in chosen]})
+        now = time.time()
+        for m in chosen:
+            searched[str(m["id"])] = now
+        save_searched(searched)
         print(f"\nTriggered Radarr MoviesSearch command id={resp.get('id')} for {len(chosen)} movies.")
 
 
