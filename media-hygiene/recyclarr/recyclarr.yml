@@ -31,6 +31,13 @@ radarr:
           select:
             - d6e9318c875905d6cfb5bee961afcea9        # Language: Not Original
 
+    custom_formats:
+      - trash_ids:
+          - dc98083864ea246d05a42df0d05f81cc          # x265 (HD)
+        assign_scores_to:
+          - name: HD Bluray + WEB
+            score: 0
+
     media_naming:
       folder: jellyfin-tmdb
       movie:
@@ -62,6 +69,13 @@ sonarr:
         - trash_id: 74aff4168620ed49dcc67e92b2c2a5b4  # [Optional] Language Profiles (Not Original)
         - trash_id: 85fae4a2294965b75710ef2989c850eb  # [Streaming Services] HD/UHD boost
         - trash_id: 59c3af66780d08332fdc64e68297098f  # [Unwanted] Unwanted Formats (rejects LQ)
+
+    custom_formats:
+      - trash_ids:
+          - 47435ece6b99a0b477caf360e79ba0bb          # x265 (HD)
+        assign_scores_to:
+          - name: WEB-1080p
+            score: 0
 
     media_naming:
       series: jellyfin-tvdb
