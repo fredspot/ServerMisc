@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import sqlite3
 import threading
 import time
@@ -124,6 +125,29 @@ class SearchUnit:
     marker: str
     is_available: bool = True
     episode_count: int = 1
+    series_id: Optional[int] = None
+
+
+def is_marker_progression(app: str, old_marker: str, new_marker: str) -> bool:
+    """Return True only when a genuine new release milestone occurred (not when counts shrink)."""
+    if not old_marker or not new_marker or old_marker == new_marker:
+        return False
+    if app == "sonarr":
+        # Sonarr marker is 'max<unix_ts>' of newest missing aired episode.
+        # Only reset to Tier 1 when a NEWER episode airs (timestamp increases).
+        if old_marker.startswith("max") and new_marker.startswith("max"):
+            try:
+                return int(new_marker[3:]) > int(old_marker[3:])
+            except ValueError:
+                return False
+        return False
+    # Radarr marker is 'd<0|1>:p<0|1>:c<0|1>'. Only trigger if digital or physical flipped 0 -> 1.
+    try:
+        old_p = dict(part.split(":", 1) if ":" in part else (part[0], part[1:]) for part in old_marker.split(":"))
+        new_p = dict(part.split(":", 1) if ":" in part else (part[0], part[1:]) for part in new_marker.split(":"))
+        return (old_p.get("d") == "0" and new_p.get("d") == "1") or (old_p.get("p") == "0" and new_p.get("p") == "1")
+    except Exception:
+        return False
 
 
 # --------------------------------------------------------------------------- SQLite State Store
@@ -160,20 +184,20 @@ class StateStore:
             row = self.conn.execute("SELECT * FROM items WHERE item_key=?", (key,)).fetchone()
             return dict(row) if row else None
 
-    def observe_and_check_due(self, unit: SearchUnit, now: float, dry_run: bool = False) -> Tuple[bool, str, float, int]:
-        """Record availability/release transitions and return (is_due, tier, next_due_in_sec, miss_count)."""
+    def observe_and_check_due(self, unit: SearchUnit, now: float, dry_run: bool = False) -> Tuple[bool, str, float, int, float]:
+        """Record availability/release transitions and return (is_due, tier, next_due_in_sec, miss_count, eff_last_searched)."""
         row = self.get(unit.key)
         was_avail = int(row["was_available"]) if row else 0
         last_marker = str(row["last_marker"]) if row else ""
         last_searched = float(row["last_searched_at"]) if row else 0.0
         miss_count = int(row["miss_count"]) if row else 0
 
-        # Detect transition: became available OR new release milestone passed (digital/physical/new episode)
+        # Detect transition: became available OR new release milestone passed (digital/physical/newer episode)
         transitioned = False
         if row is not None:
             if unit.is_available and not was_avail:
                 transitioned = True
-            elif unit.is_available and unit.marker and last_marker and unit.marker != last_marker:
+            elif unit.is_available and is_marker_progression(unit.app, last_marker, unit.marker):
                 transitioned = True
 
         if transitioned:
@@ -200,17 +224,17 @@ class StateStore:
                 self.conn.commit()
 
         if not unit.is_available:
-            return (False, "waiting", 0.0, miss_count)
+            return (False, "waiting", 0.0, miss_count, last_searched)
 
         tier, interval = compute_tier_and_interval(unit.age_days, miss_count)
         if last_searched <= 0.0:
             # Never searched yet (or just transitioned) -> immediately due!
-            return (True, "hot" if transitioned or unit.age_days <= 30.0 else tier, 0.0, miss_count)
+            return (True, "hot" if transitioned or unit.age_days <= 30.0 else tier, 0.0, miss_count, 0.0)
 
         elapsed = now - last_searched
         if elapsed >= interval:
-            return (True, tier, 0.0, miss_count)
-        return (False, tier, max(0.0, interval - elapsed), miss_count)
+            return (True, tier, 0.0, miss_count, last_searched)
+        return (False, tier, max(0.0, interval - elapsed), miss_count, last_searched)
 
     def mark_searched(self, unit: SearchUnit, now: float) -> None:
         with self._lock:
@@ -419,8 +443,7 @@ def coalesce_sonarr_episodes(
         show = series_titles.get(sid, f"Series#{sid}")
         newest_air = max(ts for _, ts in ep_pairs)
         age_days = max(0.0, (now - newest_air) / DAY)
-        ep_ids = sorted(int(ep["id"]) for ep, _ in ep_pairs)
-        marker = f"cnt{len(ep_ids)}:max{int(newest_air)}"
+        marker = f"max{int(newest_air)}"
 
         if len(ep_pairs) >= 2:
             units.append(
@@ -435,6 +458,7 @@ def coalesce_sonarr_episodes(
                     marker=marker,
                     is_available=True,
                     episode_count=len(ep_pairs),
+                    series_id=sid,
                 )
             )
         else:
@@ -452,6 +476,7 @@ def coalesce_sonarr_episodes(
                     marker=marker,
                     is_available=True,
                     episode_count=1,
+                    series_id=sid,
                 )
             )
     return units
@@ -494,15 +519,13 @@ def select_due_units(
     """Observe all units, filter queued, sort due items by priority, and return (selected, total_due)."""
     due: List[Tuple[Tuple[int, int, float, float], SearchUnit, str]] = []
     for u in units:
-        is_due, tier, _, miss_count = store.observe_and_check_due(u, now, dry_run=dry_run)
+        is_due, tier, _, _miss_count, last_searched = store.observe_and_check_due(u, now, dry_run=dry_run)
         if not is_due:
             continue
         if u.app == "radarr" and u.target_id in queued_target_ids:
             continue
-        if u.app == "sonarr" and u.kind == "season" and u.target_id in queued_target_ids:
+        if u.app == "sonarr" and (u.series_id in queued_target_ids or u.target_id in queued_target_ids):
             continue
-        row = store.get(u.key)
-        last_searched = float(row["last_searched_at"]) if row else 0.0
         never_searched = 0 if last_searched <= 0.0 else 1
         priority = (TIER_RANK.get(tier, 2), never_searched, u.age_days, last_searched)
         due.append((priority, u, tier))
@@ -694,24 +717,38 @@ def main():
         store.close()
         return
 
-    start_http_server(metrics, listen_port)
+    stop_event = threading.Event()
+
+    def _handle_signal(signum, _frame):
+        log.info("Received signal %s; shutting down gracefully...", signum)
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    srv = start_http_server(metrics, listen_port)
     log.info(
         "Starting missing-hunter loop (tick=%ds, budget=radarr:%d/sonarr:%d, min_free=%.0fGB, max_queue=%d)",
         tick_interval, radarr_budget, sonarr_budget, min_free_gb, max_queue_depth,
     )
     # Short startup delay so Radarr/Sonarr finish booting if started simultaneously
-    time.sleep(5)
-    while True:
-        run_tick(
-            radarr, sonarr, store, metrics,
-            media_path=media_path,
-            min_free_gb=min_free_gb,
-            max_queue_depth=max_queue_depth,
-            radarr_budget=radarr_budget,
-            sonarr_budget=sonarr_budget,
-            dry_run=args.dry_run,
-        )
-        time.sleep(tick_interval)
+    stop_event.wait(5)
+    try:
+        while not stop_event.is_set():
+            run_tick(
+                radarr, sonarr, store, metrics,
+                media_path=media_path,
+                min_free_gb=min_free_gb,
+                max_queue_depth=max_queue_depth,
+                radarr_budget=radarr_budget,
+                sonarr_budget=sonarr_budget,
+                dry_run=args.dry_run,
+            )
+            stop_event.wait(tick_interval)
+    finally:
+        srv.shutdown()
+        store.close()
+        log.info("missing-hunter exited cleanly.")
 
 
 if __name__ == "__main__":

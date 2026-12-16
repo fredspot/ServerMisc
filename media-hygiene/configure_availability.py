@@ -15,7 +15,6 @@ Usage (on fleur):
 
 import argparse
 import json
-import os
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -43,7 +42,8 @@ def main():
     apply = bool(args.apply and not args.dry_run)
 
     # 1. Seerr -> Radarr minimumAvailability
-    s_key = (json.load(open(SEERR_SETTINGS)).get("main") or {}).get("apiKey", "").strip()
+    with open(SEERR_SETTINGS, "r", encoding="utf-8") as f:
+        s_key = (json.load(f).get("main") or {}).get("apiKey", "").strip()
     sh = {"X-Api-Key": s_key}
     for svc in json_req("http://127.0.0.1:5055/api/v1/settings/radarr", sh):
         cur = svc.get("minimumAvailability")

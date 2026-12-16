@@ -31,6 +31,10 @@ services:
       - media-sanitizer-state:/state
     ports:
       - "127.0.0.1:9878:9878"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9878/healthz', timeout=3).status == 200 else 1)"]

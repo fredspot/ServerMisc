@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 RADARR_URL = os.environ.get("RADARR_URL", "http://127.0.0.1:7878").rstrip("/")
 RADARR_XML = os.environ.get("RADARR_XML", "/home/fleur/media-server/radarr/config/config.xml")
 MEDIA_MOUNT = os.environ.get("MEDIA_MOUNT", "/mnt/media")
-STATE_FILE = os.environ.get("YTS_UPGRADE_STATE", "/tmp/yts_upgrade_searched.json")
+STATE_FILE = os.environ.get("YTS_UPGRADE_STATE", os.path.expanduser("~/.cache/yts_upgrade_searched.json"))
 YTS_RE = re.compile(r"\b(yts|yify)\b", re.I)
 
 
@@ -83,6 +83,7 @@ def load_searched(cooldown_days: float) -> dict:
 
 def save_searched(state: dict) -> None:
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(STATE_FILE)), exist_ok=True)
         with open(STATE_FILE, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)
     except OSError:

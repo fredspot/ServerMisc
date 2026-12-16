@@ -11,20 +11,28 @@ Listens on LISTEN_PORT (default 9878):
 import json
 import logging
 import os
+import queue
+import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from sanitize import fetch_arr_language_map, sanitize_file, trigger_jellyfin_refresh
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("sanitizer-webhook")
 
+MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
+ALLOWED_PREFIXES = ("/movies/", "/tv/")
+
 _LANG_MAP_LOCK = threading.Lock()
 _LANG_MAP: Dict[str, str] = {}
 _LANG_MAP_TS = 0.0
 _LANG_MAP_TTL = 600.0
+
+_WORK_QUEUE: "queue.Queue[Tuple[str, List[str]]]" = queue.Queue(maxsize=256)
+_STOP_EVENT = threading.Event()
 
 
 def get_lang_map() -> Dict[str, str]:
@@ -64,34 +72,69 @@ def extract_paths(source: str, payload: Dict[str, Any]) -> List[str]:
     return paths
 
 
-def process_async(source: str, paths: List[str]) -> None:
+def is_allowed_path(path: str) -> bool:
+    if not isinstance(path, str) or not path:
+        return False
+    real = os.path.realpath(path)
+    return any(real.startswith(prefix) for prefix in ALLOWED_PREFIXES)
+
+
+def process_paths(source: str, paths: List[str]) -> None:
     if not paths:
         return
     # Brief delay so Radarr/Sonarr/Bazarr finishes atomic rename/write
     time.sleep(2.0)
-    lang_map = get_lang_map()
+    try:
+        lang_map = get_lang_map()
+    except Exception:
+        log.exception("[%s] Failed to fetch *Arr language map; continuing with empty map", source)
+        lang_map = {}
+
     any_changed = False
     for p in paths:
+        if not is_allowed_path(p):
+            log.warning("[%s] Ignoring path outside allowed media roots: %s", source, p)
+            continue
         if not os.path.isfile(p):
             log.warning("[%s] Path not found inside container: %s", source, p)
             continue
-        res = sanitize_file(p, lang_map, apply=True)
-        log.info(
-            "[%s] Sanitized %s -> status=%s container_changes=%d srt_changes=%d",
-            source,
-            p,
-            res["status"],
-            len(res["container_changes"]),
-            len(res["srt_changes"]),
-        )
-        if res["container_changes"] or res["srt_changes"]:
-            any_changed = True
+        try:
+            res = sanitize_file(p, lang_map, apply=True)
+            log.info(
+                "[%s] Sanitized %s -> status=%s container_changes=%d srt_changes=%d",
+                source,
+                p,
+                res["status"],
+                len(res["container_changes"]),
+                len(res["srt_changes"]),
+            )
+            if res["container_changes"] or res["srt_changes"]:
+                any_changed = True
+        except Exception:
+            log.exception("[%s] Error sanitizing %s", source, p)
 
     if any_changed:
-        trigger_jellyfin_refresh(
-            os.environ.get("JELLYFIN_URL", ""),
-            os.environ.get("JELLYFIN_API_KEY", ""),
-        )
+        try:
+            trigger_jellyfin_refresh(
+                os.environ.get("JELLYFIN_URL", ""),
+                os.environ.get("JELLYFIN_API_KEY", ""),
+            )
+        except Exception:
+            log.exception("[%s] Failed to trigger Jellyfin refresh", source)
+
+
+def _worker_loop() -> None:
+    while not _STOP_EVENT.is_set():
+        try:
+            source, paths = _WORK_QUEUE.get(timeout=1.0)
+        except queue.Empty:
+            continue
+        try:
+            process_paths(source, paths)
+        except Exception:
+            log.exception("[%s] Unhandled error in sanitizer worker", source)
+        finally:
+            _WORK_QUEUE.task_done()
 
 
 class WebhookHandler(BaseHTTPRequestHandler):
@@ -113,7 +156,14 @@ class WebhookHandler(BaseHTTPRequestHandler):
             self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send(400, {"error": "invalid content-length"})
+            return
+        if length < 0 or length > MAX_BODY_BYTES:
+            self._send(413, {"error": "payload too large"})
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             payload = json.loads(raw.decode("utf-8"))
@@ -137,16 +187,37 @@ class WebhookHandler(BaseHTTPRequestHandler):
             return
 
         paths = extract_paths(source, payload)
-        log.info("[%s] Queuing %d path(s) for sanitization", source, len(paths))
-        threading.Thread(target=process_async, args=(source, paths), daemon=True).start()
+        if not paths:
+            self._send(200, {"status": "ignored", "count": 0})
+            return
+        try:
+            _WORK_QUEUE.put_nowait((source, paths))
+        except queue.Full:
+            log.warning("[%s] Sanitizer queue full; dropping %d path(s)", source, len(paths))
+            self._send(503, {"error": "queue full"})
+            return
+        log.info("[%s] Queuing %d path(s) for sanitization (qsize=%d)", source, len(paths), _WORK_QUEUE.qsize())
         self._send(202, {"status": "queued", "count": len(paths)})
 
 
 def main():
     port = int(os.environ.get("LISTEN_PORT", "9878"))
+    worker = threading.Thread(target=_worker_loop, daemon=True)
+    worker.start()
+
     server = ThreadingHTTPServer(("0.0.0.0", port), WebhookHandler)
+
+    def _handle_signal(signum, _frame):
+        log.info("Received signal %d; shutting down gracefully...", signum)
+        _STOP_EVENT.set()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
     log.info("media-sanitizer webhook listening on :%d", port)
     server.serve_forever()
+    server.server_close()
 
 
 if __name__ == "__main__":

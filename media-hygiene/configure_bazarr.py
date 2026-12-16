@@ -2,15 +2,19 @@
 """Idempotent Bazarr overhaul script for fleur.
 
 Updates Bazarr config.yaml (with timestamped backup) and SQLite language profiles so:
-  - High-coverage providers are enabled (opensubtitlescom, gestdown, podnapisi,
-    tvsubtitles, subf2m, embeddedsubtitles + optional subdl/subsource/jimaku if API keys set)
-  - Broken/low-quality providers are disabled (supersubtitles, animetosho, yifysubtitles)
+  - High-coverage providers are enabled (opensubtitlescom, gestdown, tvsubtitles,
+    subf2m, bsplayer, yifysubtitles, embeddedsubtitles + optional subdl/subsource/jimaku
+    if API keys set)
+  - Broken/low-quality providers are disabled (supersubtitles, animetosho, podnapisi)
   - Profile #1 ("Netflix Standard") guarantees EN + EN (Forced) + FR + ES everywhere
     and is assigned to all unassigned movies & TV shows
   - Subsync fixes framerate drift (no_fix_framerate: false) and aligns against synced
     embedded subtitle tracks first (force_audio: false)
   - SubZero mods clean ads & OCR glitches
   - Jellyfin instant library refresh is enabled
+
+Note: bazarr/config on fleur is owned by UID 1000 (fleur); run --apply as UID 1000
+(or via `docker run --rm --user 1000:1000 ...`).
 
 Usage (on fleur):
   python3 configure_bazarr.py --dry-run
@@ -52,9 +56,10 @@ def desired_config_updates(cfg: dict, env: dict) -> dict:
     providers = [
         "opensubtitlescom",
         "gestdown",
-        "podnapisi",
         "tvsubtitles",
         "subf2m",
+        "bsplayer",
+        "yifysubtitles",
         "embeddedsubtitles",
     ]
     subdl_key = env.get("SUBDL_API_KEY", "").strip()
@@ -92,6 +97,7 @@ def desired_config_updates(cfg: dict, env: dict) -> dict:
         "opensubtitlescom.include_ai_translated": False,
         "opensubtitlescom.include_machine_translated": False,
         "opensubtitlescom.use_hash": True,
+        "subf2m.user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     }
 
     if subdl_key:
