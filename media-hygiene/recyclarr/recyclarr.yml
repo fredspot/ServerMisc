@@ -21,22 +21,15 @@ radarr:
 
     custom_format_groups:
       add:
-        - trash_id: f8bf8eab4617f12dfdbd16303d8da245  # [Optional] Golden Rule HD
-          exclude:
-            # Public trackers frequently only have 10-bit x265 DDP5.1 releases (NeoNoir, QxR, Tigole).
-            # Don't hard-block x265 at -10000; keep it as a soft -50 preference below so H.264 WEB-DLs still win when both exist.
-            - dc98083864ea246d05a42df0d05f81cc        # x265 (HD)
+        # Note: [Optional] Golden Rule HD (x265 (HD) = -10000) is intentionally omitted.
+        # Public trackers frequently only carry 10-bit x265 DDP5.1 releases (NeoNoir, BONE, QxR, Tigole),
+        # and with minFormatScore=0 any negative score hard-rejects them. Leaving x265 neutral (0) lets
+        # them download when no H.264 WEB-DL exists, while H.264 WEB/Bluray Tier releases (+1600..+1800)
+        # still win and auto-upgrade whenever available.
         - trash_id: a3ac6af01d78e4f21fcb75f601ac96df  # [Unwanted] Unwanted Formats (rejects LQ / YTS)
         - trash_id: 13856622cf7a6c9925d3a83f8812d679  # [Optional] Language Profiles
           select:
             - d6e9318c875905d6cfb5bee961afcea9        # Language: Not Original
-
-    custom_formats:
-      - trash_ids:
-          - dc98083864ea246d05a42df0d05f81cc          # x265 (HD)
-        assign_scores_to:
-          - name: HD Bluray + WEB
-            score: -50
 
     media_naming:
       folder: jellyfin-tmdb
@@ -65,19 +58,10 @@ sonarr:
 
     custom_format_groups:
       add:
-        - trash_id: 158188097a58d7687dee647e04af0da3  # [Optional] Golden Rule HD
-          exclude:
-            - 47435ece6b99a0b477caf360e79ba0bb        # x265 (HD)
+        # [Optional] Golden Rule HD (x265 (HD)) intentionally omitted; see Radarr note above.
         - trash_id: 74aff4168620ed49dcc67e92b2c2a5b4  # [Optional] Language Profiles (Not Original)
         - trash_id: 85fae4a2294965b75710ef2989c850eb  # [Streaming Services] HD/UHD boost
         - trash_id: 59c3af66780d08332fdc64e68297098f  # [Unwanted] Unwanted Formats (rejects LQ)
-
-    custom_formats:
-      - trash_ids:
-          - 47435ece6b99a0b477caf360e79ba0bb          # x265 (HD)
-        assign_scores_to:
-          - name: WEB-1080p
-            score: -50
 
     media_naming:
       series: jellyfin-tvdb
