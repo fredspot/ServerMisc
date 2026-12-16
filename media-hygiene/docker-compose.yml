@@ -68,5 +68,41 @@ services:
       - ./recyclarr/recyclarr.yml:/config/recyclarr.yml:ro
     mem_limit: 256m
 
+  missing-hunter:
+    build: ./missing-hunter
+    image: missing-hunter:local
+    container_name: missing-hunter
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      - TZ=America/Toronto
+      - RADARR_URL=http://radarr:7878
+      - SONARR_URL=http://sonarr:8989
+      - RADARR_API_KEY=${RADARR_API_KEY:-}
+      - SONARR_API_KEY=${SONARR_API_KEY:-}
+      - STATE_DB=/state/hunter.db
+      - MEDIA_PATH=/media
+      - MIN_FREE_GB=150
+      - MAX_QUEUE_DEPTH=10
+      - RADARR_BUDGET_PER_TICK=3
+      - SONARR_BUDGET_PER_TICK=3
+      - TICK_INTERVAL_SECONDS=1800
+      - LISTEN_PORT=9879
+    volumes:
+      - /mnt/media:/media:ro
+      - missing-hunter-state:/state
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9879/healthz', timeout=3).status == 200 else 1)"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
 volumes:
   media-sanitizer-state:
+  missing-hunter-state:

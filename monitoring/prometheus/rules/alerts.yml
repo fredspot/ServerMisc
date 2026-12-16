@@ -395,3 +395,19 @@ groups:
         annotations:
           summary: "{{ $value | printf \"%.0f\" }} torrent(s) stuck fetching metadata"
           description: "Still in metadata (the 'loading, nothing happening' state) for more than 10 minutes, for 20 minutes straight."
+
+      - alert: MissingHunterDown
+        expr: up{job="missing-hunter"} == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "missing-hunter service is down"
+          description: "Prometheus cannot scrape missing-hunter:9879. Newly released requested movies/episodes will not be auto-searched."
+
+      - alert: MissingHunterStalled
+        expr: missing_hunter_last_tick_timestamp > 0 and (time() - missing_hunter_last_tick_timestamp) > 7200
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "missing-hunter has not completed a tick in over 2 hours"
+          description: "The missing-media scheduler loop is stalled (expected every 30 minutes). Check docker logs missing-hunter."

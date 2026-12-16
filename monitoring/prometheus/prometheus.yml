@@ -56,3 +56,8 @@ scrape_configs:
   - job_name: gatekeeper
     static_configs:
       - targets: ["gatekeeper:9100"]
+
+  - job_name: missing-hunter
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["missing-hunter:9879"]
