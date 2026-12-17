@@ -6,7 +6,7 @@ Idempotently applies:
      which blocks CAM/TS/Screener/LQ; prevents missing/late TMDB digital dates from hiding WEB-DLs).
   2. Existing monitored missing Radarr movies: minimumAvailability -> 'inCinemas'.
   3. Radarr rssSyncInterval: 30m -> 15m (matches Sonarr so public feeds don't roll past releases).
-  4. Sonarr legacy Jackett indexers: minimumSeeders -> 12 (matches Prowlarr indexers).
+  4. Sonarr legacy Jackett indexers: minimumSeeders -> 5 (matches Prowlarr indexers).
 
 Usage (on fleur):
   python3 configure_availability.py --dry-run
@@ -81,7 +81,7 @@ def main():
         rcfg["rssSyncInterval"] = 15
         json_req(f"http://127.0.0.1:7878/api/v3/config/indexer/{rcfg['id']}", rh, method="PUT", body=rcfg)
 
-    # 4. Sonarr legacy Jackett indexers -> minimumSeeders = 12
+    # 4. Sonarr legacy Jackett indexers -> minimumSeeders = 5
     s_arr_key = ET.parse(SONARR_XML).findtext("ApiKey").strip()
     sah = {"X-Api-Key": s_arr_key}
     for idx in json_req("http://127.0.0.1:8989/api/v3/indexer", sah):
@@ -89,9 +89,9 @@ def main():
             continue
         changed = False
         for f in idx.get("fields", []):
-            if f.get("name") == "minimumSeeders" and (f.get("value") is None or int(f.get("value")) < 12):
-                print(f"Sonarr legacy indexer '{idx['name']}': minimumSeeders {f.get('value')} -> 12")
-                f["value"] = 12
+            if f.get("name") == "minimumSeeders" and (f.get("value") is None or int(f.get("value")) != 5):
+                print(f"Sonarr legacy indexer '{idx['name']}': minimumSeeders {f.get('value')} -> 5")
+                f["value"] = 5
                 changed = True
         if changed and apply:
             json_req(f"http://127.0.0.1:8989/api/v3/indexer/{idx['id']}?forceSave=true", sah, method="PUT", body=idx)
