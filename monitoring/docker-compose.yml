@@ -113,7 +113,7 @@ services:
       - --store_container_labels=false
       - --disable_metrics=percpu,sched,tcp,udp,advtcp,hugetlb,referenced_memory,cpu_topology,resctrl,process
     volumes:
-      - /:/rootfs:ro
+      - /:/rootfs:ro,rslave
       - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
@@ -140,7 +140,7 @@ services:
     mem_limit: 128m
     logging: *logging
 
-  # SMART health + temperature for the media HDD (sda) and the system NVMe.
+  # SMART health + temperature for the media HDDs (sda, sdb) and the system NVMe.
   smartctl-exporter:
     image: quay.io/prometheuscommunity/smartctl-exporter:v0.15.0
     container_name: smartctl-exporter
@@ -151,9 +151,11 @@ services:
       - SYS_ADMIN
     devices:
       - /dev/sda
+      - /dev/sdb
       - /dev/nvme0n1
     command:
       - --smartctl.device=/dev/sda
+      - --smartctl.device=/dev/sdb
       - --smartctl.device=/dev/nvme0n1
     mem_limit: 128m
     logging: *logging

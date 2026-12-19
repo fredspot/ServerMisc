@@ -271,7 +271,7 @@ groups:
           description: "{{ $value | printf \"%.0f\" }} automatic restarts in 30 minutes."
 
       - alert: DiskSpaceLow
-        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage1"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/storage1"} < 0.10
+        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/media"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/media"} < 0.10
         for: 10m
         labels: {severity: warning}
         annotations:
@@ -279,30 +279,60 @@ groups:
           description: "{{ $value | humanizePercentage }} free."
 
       - alert: DiskSpaceCritical
-        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage1"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/storage1"} < 0.03
+        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/media"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/media"} < 0.03
         for: 5m
         labels: {severity: critical}
         annotations:
           summary: "Less than 3% free on {{ $labels.mountpoint }}"
           description: "{{ $value | humanizePercentage }} free."
 
+      - alert: MediaMountMissing
+        expr: |
+          (
+            absent(node_filesystem_size_bytes{mountpoint="/mnt/media",fstype="fuse.mergerfs"})
+            and on() (max(up{job="node"}) == 1)
+          )
+          or
+          (
+            absent(node_filesystem_size_bytes{mountpoint="/mnt/storage1",fstype="ext4"})
+            and on() (max(up{job="node"}) == 1)
+          )
+          or
+          (
+            absent(node_filesystem_size_bytes{mountpoint="/mnt/storage2",fstype="ext4"})
+            and on() (max(up{job="node"}) == 1)
+          )
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Media mount {{ $labels.mountpoint }} is missing"
+          description: "{{ $labels.mountpoint }} ({{ $labels.fstype }}) is not mounted. Check drive health, fstab, and systemd mount units."
+
+      - alert: FilesystemReadOnly
+        expr: node_filesystem_readonly{mountpoint=~"/|/mnt/storage1|/mnt/storage2|/mnt/media"} == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} is mounted read-only"
+          description: "The kernel remounted {{ $labels.mountpoint }} read-only, usually due to disk or filesystem I/O errors."
+
       - alert: MediaDiskLatencyHigh
         expr: |
-          rate(node_disk_read_time_seconds_total{device="sda"}[5m]) / rate(node_disk_reads_completed_total{device="sda"}[5m]) > 0.15
-          and rate(node_disk_reads_completed_total{device="sda"}[5m]) > 1
+          rate(node_disk_read_time_seconds_total{device=~"sd[a-z]"}[5m]) / rate(node_disk_reads_completed_total{device=~"sd[a-z]"}[5m]) > 0.15
+          and rate(node_disk_reads_completed_total{device=~"sd[a-z]"}[5m]) > 1
         for: 5m
         labels: {severity: warning}
         annotations:
-          summary: "Media disk reads are slow (high latency)"
-          description: "Average read latency on sda is {{ $value | humanizeDuration }}."
+          summary: "Media disk {{ $labels.device }} reads are slow (high latency)"
+          description: "Average read latency on {{ $labels.device }} is {{ $value | humanizeDuration }}."
 
       - alert: MediaDiskSaturated
-        expr: rate(node_disk_io_time_seconds_total{device="sda"}[5m]) > 0.95
+        expr: rate(node_disk_io_time_seconds_total{device=~"sd[a-z]"}[5m]) > 0.95
         for: 10m
         labels: {severity: warning}
         annotations:
-          summary: "Media disk is busy nearly 100% of the time"
-          description: "Heavy downloads/scans may be starving playback."
+          summary: "Media disk {{ $labels.device }} is busy nearly 100% of the time"
+          description: "Heavy downloads/scans on {{ $labels.device }} may be starving playback."
 
       - alert: SmartFailing
         expr: smartctl_device_smart_status == 0
@@ -322,7 +352,7 @@ groups:
 
       - alert: DriveTooHot
         expr: |
-          (smartctl_device_temperature{temperature_type="current",device="sda"} > 55)
+          (smartctl_device_temperature{temperature_type="current",device=~"sd[a-z]"} > 55)
           or (smartctl_device_temperature{temperature_type="current",device="nvme0n1"} > 75)
         for: 10m
         labels: {severity: warning}

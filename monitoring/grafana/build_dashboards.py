@@ -306,10 +306,10 @@ def server():
              "CPU, RAM per container, media disk, GPU, free space and drive health.",
              ["media", "node"])
     free = lambda mp: 'node_filesystem_avail_bytes{mountpoint="%s"} / node_filesystem_size_bytes{mountpoint="%s"} * 100' % (mp, mp)
-    d.text("**Is the machine itself coping?** The media disk is a single spinning drive, so *disk latency and busy %* are "
+    d.text("**Is the machine itself coping?** Media lives on two pooled 8 TB spinning drives (`/mnt/media`), so *disk latency and busy %* are "
            "the numbers to watch when playback is slow while the network is fine. Container RAM includes everything "
            "inside the container (Jellyfin's number includes its ffmpeg processes).", h=3)
-    d.stat("Free: media disk", free("/mnt/storage1"), w=3, unit="percent", decimals=0, th=steps((None, RED), (5, YELLOW), (10, GREEN)))
+    d.stat("Free: media pool", free("/mnt/media"), w=3, unit="percent", decimals=0, th=steps((None, RED), (5, YELLOW), (10, GREEN)))
     d.stat("Free: system SSD", free("/"), w=3, unit="percent", decimals=0, th=steps((None, RED), (5, YELLOW), (10, GREEN)))
     d.stat("RAM available", "100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes", w=3, unit="percent", decimals=0,
            th=steps((None, RED), (8, YELLOW), (20, GREEN)))
@@ -317,11 +317,11 @@ def server():
            th=steps((None, GREEN), (70, YELLOW), (90, RED)))
     d.stat("GPU busy", "100 * nvidia_smi_utilization_gpu_ratio", w=3, unit="percent", decimals=0, th=steps((None, GREEN), (90, YELLOW)))
     d.stat("GPU temp", "nvidia_smi_temperature_gpu", w=3, unit="celsius", decimals=0, th=steps((None, GREEN), (75, YELLOW), (85, RED)))
-    d.stat("Media drive", 'smartctl_device_smart_status{device="sda"}', w=3,
+    d.stat("Media drives", 'min(smartctl_device_smart_status{device=~"sd[a-z]"})', w=3,
            mappings=[{"type": "value", "options": {"0": {"text": "FAILING", "color": "red", "index": 0},
                                                    "1": {"text": "healthy", "color": "green", "index": 1}}}],
-           th=steps((None, RED), (1, GREEN)), desc="SMART overall health of the 8 TB media drive.")
-    d.stat("Drive temp", 'smartctl_device_temperature{device="sda",temperature_type="current"}', w=3, unit="celsius", decimals=0,
+           th=steps((None, RED), (1, GREEN)), desc="Worst SMART overall health across the 8 TB media drives.")
+    d.stat("Max HDD temp", 'max(smartctl_device_temperature{device=~"sd[a-z]",temperature_type="current"})', w=3, unit="celsius", decimals=0,
            th=steps((None, GREEN), (50, YELLOW), (55, RED)))
 
     d.row("CPU and memory")
@@ -338,18 +338,18 @@ def server():
          w=12, unit="percent", minv=0)
     d.ts("Load average", [tgt("node_load1", "1 min"), tgt("node_load5", "5 min", "B"), tgt("node_load15", "15 min", "C")], w=12, minv=0)
 
-    d.row("Media disk (sda) and storage")
-    d.ts("Disk busy %", [tgt('100 * rate(node_disk_io_time_seconds_total{device="sda"}[2m])', "sda busy")],
+    d.row("Media disks (sda, sdb) and storage")
+    d.ts("Disk busy %", [tgt('100 * rate(node_disk_io_time_seconds_total{device=~"sd[a-z]"}[2m])', "{{device}} busy")],
          w=8, unit="percent", th=steps((None, GREEN), (80, YELLOW), (95, RED)), minv=0, maxv=100,
          desc="Near 100% for long = the drive cannot serve more; playback will stutter.")
-    d.ts("Disk latency", [tgt('rate(node_disk_read_time_seconds_total{device="sda"}[2m]) / (rate(node_disk_reads_completed_total{device="sda"}[2m]) > 0)', "read"),
-                          tgt('rate(node_disk_write_time_seconds_total{device="sda"}[2m]) / (rate(node_disk_writes_completed_total{device="sda"}[2m]) > 0)', "write", "B")],
+    d.ts("Disk latency", [tgt('rate(node_disk_read_time_seconds_total{device=~"sd[a-z]"}[2m]) / (rate(node_disk_reads_completed_total{device=~"sd[a-z]"}[2m]) > 0)', "{{device}} read"),
+                          tgt('rate(node_disk_write_time_seconds_total{device=~"sd[a-z]"}[2m]) / (rate(node_disk_writes_completed_total{device=~"sd[a-z]"}[2m]) > 0)', "{{device}} write", "B")],
          w=8, unit="s", th=steps((None, GREEN), (0.05, YELLOW), (0.15, RED)), minv=0,
          desc="Average time per read/write request. A spinning disk is normally 5-20 ms.")
-    d.ts("Disk throughput", [tgt('rate(node_disk_read_bytes_total{device="sda"}[2m])', "read"),
-                             tgt('rate(node_disk_written_bytes_total{device="sda"}[2m])', "write", "B")],
+    d.ts("Disk throughput", [tgt('rate(node_disk_read_bytes_total{device=~"sd[a-z]"}[2m])', "{{device}} read"),
+                             tgt('rate(node_disk_written_bytes_total{device=~"sd[a-z]"}[2m])', "{{device}} write", "B")],
          w=8, unit="Bps", minv=0)
-    d.ts("Free space", [tgt('node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage1"}', "{{mountpoint}}")],
+    d.ts("Free space", [tgt('node_filesystem_avail_bytes{mountpoint=~"/|/mnt/media|/mnt/storage1|/mnt/storage2"}', "{{mountpoint}}")],
          w=12, unit="bytes", minv=0)
     d.ts("Drive temperatures", [tgt('smartctl_device_temperature{temperature_type="current"}', "{{device}}")],
          w=12, unit="celsius", th=steps((None, GREEN), (55, RED)))

@@ -68,13 +68,13 @@
    },
    "options": {
     "mode": "markdown",
-    "content": "**Is the machine itself coping?** The media disk is a single spinning drive, so *disk latency and busy %* are the numbers to watch when playback is slow while the network is fine. Container RAM includes everything inside the container (Jellyfin's number includes its ffmpeg processes)."
+    "content": "**Is the machine itself coping?** Media lives on two pooled 8 TB spinning drives (`/mnt/media`), so *disk latency and busy %* are the numbers to watch when playback is slow while the network is fine. Container RAM includes everything inside the container (Jellyfin's number includes its ffmpeg processes)."
    },
    "id": 1
   },
   {
    "type": "stat",
-   "title": "Free: media disk",
+   "title": "Free: media pool",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -92,7 +92,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "node_filesystem_avail_bytes{mountpoint=\"/mnt/storage1\"} / node_filesystem_size_bytes{mountpoint=\"/mnt/storage1\"} * 100",
+     "expr": "node_filesystem_avail_bytes{mountpoint=\"/mnt/media\"} / node_filesystem_size_bytes{mountpoint=\"/mnt/media\"} * 100",
      "legendFormat": "",
      "refId": "A",
      "instant": true,
@@ -496,8 +496,8 @@
   },
   {
    "type": "stat",
-   "title": "Media drive",
-   "description": "SMART overall health of the 8 TB media drive.",
+   "title": "Media drives",
+   "description": "Worst SMART overall health across the 8 TB media drives.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -514,7 +514,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "smartctl_device_smart_status{device=\"sda\"}",
+     "expr": "min(smartctl_device_smart_status{device=~\"sd[a-z]\"})",
      "legendFormat": "",
      "refId": "A",
      "instant": true,
@@ -578,7 +578,7 @@
   },
   {
    "type": "stat",
-   "title": "Drive temp",
+   "title": "Max HDD temp",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -596,7 +596,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "smartctl_device_temperature{device=\"sda\",temperature_type=\"current\"}",
+     "expr": "max(smartctl_device_temperature{device=~\"sd[a-z]\",temperature_type=\"current\"})",
      "legendFormat": "",
      "refId": "A",
      "instant": true,
@@ -1040,7 +1040,7 @@
   },
   {
    "type": "row",
-   "title": "Media disk (sda) and storage",
+   "title": "Media disks (sda, sdb) and storage",
    "collapsed": false,
    "gridPos": {
     "x": 0,
@@ -1071,8 +1071,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "100 * rate(node_disk_io_time_seconds_total{device=\"sda\"}[2m])",
-     "legendFormat": "sda busy",
+     "expr": "100 * rate(node_disk_io_time_seconds_total{device=~\"sd[a-z]\"}[2m])",
+     "legendFormat": "{{device}} busy",
      "refId": "A"
     }
    ],
@@ -1150,8 +1150,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "rate(node_disk_read_time_seconds_total{device=\"sda\"}[2m]) / (rate(node_disk_reads_completed_total{device=\"sda\"}[2m]) > 0)",
-     "legendFormat": "read",
+     "expr": "rate(node_disk_read_time_seconds_total{device=~\"sd[a-z]\"}[2m]) / (rate(node_disk_reads_completed_total{device=~\"sd[a-z]\"}[2m]) > 0)",
+     "legendFormat": "{{device}} read",
      "refId": "A"
     },
     {
@@ -1159,8 +1159,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "rate(node_disk_write_time_seconds_total{device=\"sda\"}[2m]) / (rate(node_disk_writes_completed_total{device=\"sda\"}[2m]) > 0)",
-     "legendFormat": "write",
+     "expr": "rate(node_disk_write_time_seconds_total{device=~\"sd[a-z]\"}[2m]) / (rate(node_disk_writes_completed_total{device=~\"sd[a-z]\"}[2m]) > 0)",
+     "legendFormat": "{{device}} write",
      "refId": "B"
     }
    ],
@@ -1237,8 +1237,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "rate(node_disk_read_bytes_total{device=\"sda\"}[2m])",
-     "legendFormat": "read",
+     "expr": "rate(node_disk_read_bytes_total{device=~\"sd[a-z]\"}[2m])",
+     "legendFormat": "{{device}} read",
      "refId": "A"
     },
     {
@@ -1246,8 +1246,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "rate(node_disk_written_bytes_total{device=\"sda\"}[2m])",
-     "legendFormat": "write",
+     "expr": "rate(node_disk_written_bytes_total{device=~\"sd[a-z]\"}[2m])",
+     "legendFormat": "{{device}} write",
      "refId": "B"
     }
    ],
@@ -1316,7 +1316,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "node_filesystem_avail_bytes{mountpoint=~\"/|/mnt/storage1\"}",
+     "expr": "node_filesystem_avail_bytes{mountpoint=~\"/|/mnt/media|/mnt/storage1|/mnt/storage2\"}",
      "legendFormat": "{{mountpoint}}",
      "refId": "A"
     }
