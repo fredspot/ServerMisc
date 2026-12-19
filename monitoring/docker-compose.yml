@@ -10,7 +10,7 @@
 #
 # Start / update ONLY the monitoring services (Jellyfin is never touched):
 #   docker compose up -d prometheus grafana alertmanager node-exporter cadvisor \
-#       nvidia-gpu-exporter smartctl-exporter media-exporter alert-relay signal-cli-rest-api
+#       nvidia-gpu-exporter smartctl-exporter media-exporter alert-relay
 #
 # Secrets live in monitoring/.env (mode 660, group fleur). Config files in this
 # folder are world-readable on purpose (the containers run as unprivileged
@@ -188,20 +188,7 @@ services:
     mem_limit: 256m
     logging: *logging
 
-  # Always-connected Signal gateway. Link it ONCE (monitoring/link_signal.sh);
-  # the link then lives in the signal-data volume.
-  signal-cli-rest-api:
-    image: bbernhard/signal-cli-rest-api:0.101
-    container_name: signal-cli-rest-api
-    restart: unless-stopped
-    environment:
-      MODE: json-rpc
-    volumes:
-      - signal-data:/home/.local/share/signal-cli
-    mem_limit: 768m
-    logging: *logging
-
-  # Alertmanager webhook -> Signal (primary), ntfy.sh (fallback).
+  # Alertmanager & gatekeeper webhook -> ntfy.sh.
   alert-relay:
     build: ./alert-relay
     image: alert-relay:local
@@ -209,14 +196,9 @@ services:
     restart: unless-stopped
     environment:
       TZ: America/Toronto
-      SIGNAL_API: http://signal-cli-rest-api:8080
-      SIGNAL_NUMBER: ${SIGNAL_NUMBER:-}
-      SIGNAL_RECIPIENT: ${SIGNAL_RECIPIENT:-}
       NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
       NTFY_TOPIC: ${NTFY_TOPIC:?set NTFY_TOPIC in monitoring/.env}
       GRAFANA_URL: ${GRAFANA_URL:-http://192.168.2.55:3000}
-    depends_on:
-      - signal-cli-rest-api
     mem_limit: 96m
     logging: *logging
 
@@ -224,5 +206,4 @@ volumes:
   prometheus-data:
   grafana-data:
   alertmanager-data:
-  signal-data:
   exporter-data:

@@ -413,8 +413,8 @@ def server():
     d.row("Monitoring itself")
     d.timeline("Scrape targets", [tgt("up", "{{job}}")], w=12, h=7, mappings=UP_DOWN)
     d.timeline("Containers running", [tgt("media_container_running", "{{name}}")], w=12, h=7, mappings=UP_DOWN)
-    d.ts("Alert channels", [tgt("alert_relay_signal_ready", "Signal linked and ready", "A"),
-                            tgt("alert_relay_signal_api_up", "Signal gateway reachable", "B")], w=8, h=6, minv=0, maxv=1)
+    d.ts("Alert relay", [tgt('up{job="alert-relay"}', "Relay reachable", "A"),
+                         tgt("alert_relay_ntfy_configured", "ntfy configured", "B")], w=8, h=6, minv=0, maxv=1)
     d.ts("Messages sent", [tgt("increase(alert_relay_messages_total[1h])", "{{channel}} {{result}}")], w=8, h=6,
          desc="Per hour.")
     d.ts("Container restarts (automatic)", [tgt("media_container_restart_count > 0", "{{name}}")], w=8, h=6, minv=0)

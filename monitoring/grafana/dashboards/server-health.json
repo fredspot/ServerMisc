@@ -2811,7 +2811,7 @@
   },
   {
    "type": "timeseries",
-   "title": "Alert channels",
+   "title": "Alert relay",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2829,8 +2829,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "alert_relay_signal_ready",
-     "legendFormat": "Signal linked and ready",
+     "expr": "up{job=\"alert-relay\"}",
+     "legendFormat": "Relay reachable",
      "refId": "A"
     },
     {
@@ -2838,8 +2838,8 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "alert_relay_signal_api_up",
-     "legendFormat": "Signal gateway reachable",
+     "expr": "alert_relay_ntfy_configured",
+     "legendFormat": "ntfy configured",
      "refId": "B"
     }
    ],

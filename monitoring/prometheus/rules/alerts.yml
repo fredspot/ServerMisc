@@ -384,14 +384,6 @@ groups:
           summary: "GPU is above 85 C"
           description: "{{ $value | printf \"%.0f\" }} C."
 
-      - alert: SignalChannelDown
-        expr: alert_relay_signal_ready == 0
-        for: 5m
-        labels: {severity: warning}
-        annotations:
-          summary: "Signal alerts are not working"
-          description: "The Signal gateway is unlinked or unreachable, so alerts are being delivered through ntfy only. Re-link with monitoring/link_signal.sh."
-
   - name: downloads
     rules:
       - alert: QbitApiDown

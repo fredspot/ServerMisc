@@ -19,4 +19,4 @@ inhibit_rules:
   - source_matchers: [alertname="FunnelDown"]
     target_matchers: [alertname=~"FunnelSlowResponse|FunnelThroughputLow"]
   - source_matchers: [alertname="InternetDown"]
-    target_matchers: [alertname=~"Funnel.*|PacketLoss.*|HighLatency.*|Uplink.*|Tailscale.*|SignalChannelDown"]
+    target_matchers: [alertname=~"Funnel.*|PacketLoss.*|HighLatency.*|Uplink.*|Tailscale.*"]

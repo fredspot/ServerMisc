@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""alert-relay: Alertmanager webhook -> Signal (primary) with ntfy.sh fallback.
+"""alert-relay: Alertmanager & gatekeeper webhook -> ntfy.sh (with optional Signal).
 
-* Signal goes through the always-connected signal-cli-rest-api container, so the
-  device link never idles out.
-* If Signal is not linked, unreachable or the send fails, the alert is posted to
-  the ntfy.sh topic instead. Critical alerts are ALWAYS also posted to ntfy, so a
-  silent "Note to Self" can never hide a real outage.
-* POST /test?channel=signal|ntfy|both sends a test message.
-* GET /metrics exposes channel health so Prometheus can alert on a broken Signal link.
+* Posts alerts and notifications directly to the configured ntfy.sh topic.
+* Signal is optional and disabled unless SIGNAL_API is explicitly set.
+* POST /test?channel=ntfy|signal|both sends a test message.
+* GET /metrics exposes delivery metrics for Prometheus.
 """
 import json
 import logging
@@ -19,7 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SIGNAL_API = os.environ.get("SIGNAL_API", "http://signal-cli-rest-api:8080").rstrip("/")
+SIGNAL_API = os.environ.get("SIGNAL_API", "").strip().rstrip("/")
 SIGNAL_NUMBER = os.environ.get("SIGNAL_NUMBER", "").strip()
 SIGNAL_RECIPIENT = os.environ.get("SIGNAL_RECIPIENT", "").strip()
 NTFY_SERVER = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
@@ -115,6 +112,15 @@ def deliver(text, title, severity, resolved_only=False):
     prio = {"critical": 5, "warning": 4}.get(severity, 3)
     tags = "white_check_mark" if resolved_only else ("rotating_light" if severity == "critical" else "warning")
     ok = []
+    if not SIGNAL_API:
+        try:
+            send_ntfy(text, title, prio, tags)
+            ok.append("ntfy")
+            count("ntfy", "ok")
+        except Exception as e:
+            count("ntfy", "error")
+            log.error("ntfy send failed: %s", e)
+        return ok
     signal_err = None
     try:
         send_signal(text)
@@ -181,13 +187,16 @@ def metrics_text():
     def g(name, help_, val):
         out.extend(["# HELP %s %s" % (name, help_), "# TYPE %s gauge" % name, "%s %s" % (name, val)])
 
-    g("alert_relay_signal_api_up", "1 if signal-cli-rest-api answers", s["signal_api_up"])
-    g("alert_relay_signal_ready", "1 if Signal has a linked account and the API is reachable", s["signal_ready"])
-    g("alert_relay_last_signal_ok_timestamp_seconds", "Last successful Signal send", s["last_signal_ok"])
+    g("alert_relay_ntfy_configured", "1 if NTFY_TOPIC is configured", 1 if NTFY_TOPIC else 0)
     g("alert_relay_last_ntfy_ok_timestamp_seconds", "Last successful ntfy send", s["last_ntfy_ok"])
+    if SIGNAL_API:
+        g("alert_relay_signal_api_up", "1 if signal-cli-rest-api answers", s["signal_api_up"])
+        g("alert_relay_signal_ready", "1 if Signal has a linked account and the API is reachable", s["signal_ready"])
+        g("alert_relay_last_signal_ok_timestamp_seconds", "Last successful Signal send", s["last_signal_ok"])
     out.extend(["# HELP alert_relay_messages_total Messages sent by channel and result",
                 "# TYPE alert_relay_messages_total counter"])
-    for ch in ("signal", "ntfy"):
+    channels = ("signal", "ntfy") if SIGNAL_API else ("ntfy",)
+    for ch in channels:
         for res in ("ok", "error"):
             out.append('alert_relay_messages_total{channel="%s",result="%s"} %d' % (ch, res, c.get((ch, res), 0)))
     return "\n".join(out) + "\n"
@@ -231,17 +240,21 @@ class Handler(BaseHTTPRequestHandler):
                 delivered = deliver(text, title, sev, resolved_only=False)
                 self._reply(200, json.dumps({"delivered": delivered}))
             elif u.path == "/test":
-                ch = urllib.parse.parse_qs(u.query).get("channel", ["both"])[0]
+                default_ch = "both" if SIGNAL_API else "ntfy"
+                ch = urllib.parse.parse_qs(u.query).get("channel", [default_ch])[0]
                 text = "Test message from the media server monitoring (%s)." % time.strftime("%Y-%m-%d %H:%M:%S")
                 res = {}
                 if ch in ("signal", "both"):
-                    try:
-                        send_signal(text)
-                        count("signal", "ok")
-                        res["signal"] = "ok"
-                    except Exception as e:
-                        count("signal", "error")
-                        res["signal"] = "error: %s" % e
+                    if not SIGNAL_API:
+                        res["signal"] = "disabled"
+                    else:
+                        try:
+                            send_signal(text)
+                            count("signal", "ok")
+                            res["signal"] = "ok"
+                        except Exception as e:
+                            count("signal", "error")
+                            res["signal"] = "error: %s" % e
                 if ch in ("ntfy", "both"):
                     try:
                         send_ntfy(text, "Monitoring test", 3, "test_tube")
@@ -271,6 +284,7 @@ def refresher():
 
 
 if __name__ == "__main__":
-    threading.Thread(target=refresher, daemon=True).start()
-    log.info("alert-relay listening on :%d (signal=%s, ntfy topic set=%s)", PORT, SIGNAL_API, bool(NTFY_TOPIC))
+    if SIGNAL_API:
+        threading.Thread(target=refresher, daemon=True).start()
+    log.info("alert-relay listening on :%d (signal=%s, ntfy topic set=%s)", PORT, SIGNAL_API or "disabled", bool(NTFY_TOPIC))
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
