@@ -88,6 +88,8 @@ def desired_config_updates(cfg: dict, env: dict) -> dict:
         "general.movie_default_profile": 1,
         "general.serie_default_enabled": True,
         "general.serie_default_profile": 1,
+        "general.path_mappings": [["/data/tv", "/tv"]],
+        "general.path_mappings_movie": [["/data/movies", "/movies"]],
         "subsync.use_subsync": True,
         "subsync.no_fix_framerate": False,
         "subsync.force_audio": False,
