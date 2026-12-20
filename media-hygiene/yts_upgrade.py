@@ -27,6 +27,7 @@ RADARR_XML = os.environ.get("RADARR_XML", "/home/fleur/media-server/radarr/confi
 MEDIA_MOUNT = os.environ.get("MEDIA_MOUNT", "/mnt/media")
 STATE_FILE = os.environ.get("YTS_UPGRADE_STATE", os.path.expanduser("~/.cache/yts_upgrade_searched.json"))
 YTS_RE = re.compile(r"\b(yts|yify)\b", re.I)
+YTS_BRACKET_RE = re.compile(r"\[(720p|1080p|2160p)\]\s*\[(BluRay|WEBRip|WEB-DL)\]", re.I)
 
 
 def get_api_key() -> str:
@@ -53,7 +54,10 @@ def is_non_yts_candidate(rel: dict, min_score: int = -50) -> bool:
     if int(rel.get("customFormatScore") or 0) < min_score:
         return False
     title = rel.get("title") or ""
-    if YTS_RE.search(title):
+    if YTS_RE.search(title) or YTS_BRACKET_RE.search(title):
+        return False
+    indexer = rel.get("indexer") or ""
+    if YTS_RE.search(indexer):
         return False
     cf_names = {(c.get("name") or "").lower() for c in (rel.get("customFormats") or [])}
     if cf_names & {"lq", "lq (release title)", "ytsgroup", "ytsname"}:
