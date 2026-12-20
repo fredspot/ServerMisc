@@ -35,15 +35,46 @@ def get_api_key() -> str:
     return ET.parse(RADARR_XML).findtext("ApiKey").strip()
 
 
-def api_req(method: str, endpoint: str, key: str, body=None):
+def api_req(method: str, endpoint: str, key: str, body=None, timeout: int = 30):
     data = json.dumps(body).encode("utf-8") if body is not None else None
     headers = {"X-Api-Key": key}
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(f"{RADARR_URL}/api/v3/{endpoint}", data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read().decode()
         return json.loads(raw) if raw else None
+
+
+def is_non_yts_candidate(rel: dict, min_score: int = -50) -> bool:
+    """Return True only for Radarr-approved, non-YTS/non-LQ releases."""
+    if rel.get("rejected"):
+        return False
+    if int(rel.get("customFormatScore") or 0) < min_score:
+        return False
+    title = rel.get("title") or ""
+    if YTS_RE.search(title):
+        return False
+    cf_names = {(c.get("name") or "").lower() for c in (rel.get("customFormats") or [])}
+    if cf_names & {"lq", "lq (release title)", "ytsgroup", "ytsname"}:
+        return False
+    return True
+
+
+def pick_best_non_yts(releases: list, min_score: int = -50):
+    """Pick the highest-ranked Radarr-approved non-YTS release, or None."""
+    good = [r for r in (releases or []) if is_non_yts_candidate(r, min_score=min_score)]
+    if not good:
+        return None
+    good.sort(
+        key=lambda r: (
+            int(r.get("customFormatScore") or 0),
+            int(r.get("qualityWeight") or 0),
+            int(r.get("seeders") or 0),
+        ),
+        reverse=True,
+    )
+    return good[0]
 
 
 def is_yts_movie(m: dict) -> bool:
@@ -144,24 +175,70 @@ def main():
             sz = mf.get("size", 0) / (1024 ** 3)
             print(f"  - [{m['id']}] {m['title']} ({m.get('year')}) | {sz:.2f} GB | {mf.get('relativePath')}")
 
-        if args.dry_run or not chosen:
-            if not chosen:
-                print("\nNo eligible YTS movies left outside queue/cooldown.")
-            else:
-                print("\n[DRY RUN] No Radarr search triggered.")
+        if not chosen:
+            print("\nNo eligible YTS movies left outside queue/cooldown.")
             return
 
-        # Ensure selected movies are monitored so Radarr upgrades them
-        unmon = [m["id"] for m in chosen if not m.get("monitored")]
-        if unmon:
-            api_req("PUT", "movie/editor", key, {"movieIds": unmon, "monitored": True})
+        if not args.dry_run:
+            # Ensure selected movies are monitored so Radarr upgrades them cleanly
+            unmon = [m["id"] for m in chosen if not m.get("monitored")]
+            if unmon:
+                api_req("PUT", "movie/editor", key, {"movieIds": unmon, "monitored": True})
 
-        resp = api_req("POST", "command", key, {"name": "MoviesSearch", "movieIds": [m["id"] for m in chosen]})
-        now = time.time()
-        for m in chosen:
-            searched[str(m["id"])] = now
-        save_searched(searched)
-        print(f"\nTriggered Radarr MoviesSearch command id={resp.get('id')} for {len(chosen)} movies.")
+        grabbed = 0
+        skipped_no_upgrade = 0
+        errors = 0
+        print("\nEvaluating non-YTS upgrade candidates (skipping YTS/LQ-only matches)...")
+        try:
+            for m in chosen:
+                mid = m["id"]
+                label = f"[{mid}] {m['title']} ({m.get('year')})"
+                try:
+                    rels = api_req("GET", f"release?movieId={mid}", key, timeout=60) or []
+                    best = pick_best_non_yts(rels, min_score=-50)
+                except Exception as exc:
+                    errors += 1
+                    print(f"  [ERR]  {label}: search failed ({exc})")
+                    continue
+
+                if not args.dry_run:
+                    searched[str(mid)] = time.time()
+
+                if not best:
+                    skipped_no_upgrade += 1
+                    print(f"  [SKIP] {label}: no approved non-YTS release found ({len(rels)} checked)")
+                    continue
+
+                sz_gb = (best.get("size") or 0) / (1024 ** 3)
+                score = int(best.get("customFormatScore") or 0)
+                seeds = int(best.get("seeders") or 0)
+                qname = ((best.get("quality") or {}).get("quality") or {}).get("name") or "?"
+                title = best.get("title") or "?"
+
+                if args.dry_run:
+                    print(f"  [DRY]  {label} -> {title} ({qname}, {sz_gb:.2f} GB, score={score}, seeds={seeds})")
+                    grabbed += 1
+                    continue
+
+                try:
+                    api_req(
+                        "POST",
+                        "release",
+                        key,
+                        {"guid": best["guid"], "indexerId": best["indexerId"]},
+                        timeout=30,
+                    )
+                    grabbed += 1
+                    print(f"  [GRAB] {label} -> {title} ({qname}, {sz_gb:.2f} GB, score={score}, seeds={seeds})")
+                except Exception as exc:
+                    errors += 1
+                    print(f"  [ERR]  {label}: grab failed ({exc})")
+        finally:
+            if not args.dry_run:
+                save_searched(searched)
+
+        mode = "[DRY RUN] " if args.dry_run else ""
+        print(f"\n{mode}Summary: grabbed={grabbed}, no_non_yts_upgrade={skipped_no_upgrade}, errors={errors} (of {len(chosen)} searched).")
 
 
 if __name__ == "__main__":
