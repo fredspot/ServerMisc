@@ -1385,26 +1385,7 @@
     gap.innerHTML = `<span class="gap-rows-line"></span><span>Rows H &amp; I (2 rows between G and J)</span><span class="gap-rows-line"></span>`;
     board.appendChild(gap);
 
-    const jControls = document.createElement("div");
-    jControls.className = "row-j-controls";
-    const btnLeft = document.createElement("button");
-    btnLeft.className = "btn btn-xs";
-    btnLeft.type = "button";
-    btnLeft.textContent = "◀";
-    btnLeft.title = "Shift Row J tickets left (higher seat numbers)";
-    btnLeft.disabled = state.j_start_col <= state.j_min_col;
-    btnLeft.addEventListener("click", () => shiftRowJ(-1));
-
-    const btnRight = document.createElement("button");
-    btnRight.className = "btn btn-xs";
-    btnRight.type = "button";
-    btnRight.textContent = "▶";
-    btnRight.title = "Shift Row J tickets right (lower seat numbers)";
-    btnRight.disabled = state.j_start_col >= state.j_max_col;
-    btnRight.addEventListener("click", () => shiftRowJ(1));
-
-    jControls.append(btnLeft, btnRight);
-    board.appendChild(buildRow("J", `${jSeats[0].id}–${jSeats[jSeats.length - 1].id} (est.)`, jControls));
+    board.appendChild(buildRow("J", `${jSeats[0].id}–${jSeats[jSeats.length - 1].id}`));
   }
 
   function renderAttendees() {
@@ -1616,7 +1597,7 @@
         const name = aid ? attendeeById(aid)?.name || "?" : "(open)";
         return `${s.id}: ${name}`;
       });
-      const label = r === "J" ? `Row J (est. ${seats[0].id}–${seats[seats.length - 1].id})` : `Row ${r}`;
+      const label = `Row ${r} (${seats[0].id}–${seats[seats.length - 1].id})`;
       const chunkLines = [];
       for (let i = 0; i < parts.length; i += 5) {
         chunkLines.push("  " + parts.slice(i, i + 5).join("  |  "));

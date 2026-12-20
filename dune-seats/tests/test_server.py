@@ -90,7 +90,7 @@ class DuneSeatsTests(unittest.TestCase):
             j_ids = [s["id"] for s in owned if s["row"] == "J"]
             self.assertEqual(f_ids, ["F19", "F18", "F17", "F16", "F15"])
             self.assertEqual(g_ids, ["G16", "G15", "G14", "G13", "G12"])
-            self.assertEqual(j_ids, [f"J{n}" for n in range(25, 10, -1)])
+            self.assertEqual(j_ids, [f"J{n}" for n in range(24, 9, -1)])
             cols_by_id = {s["id"]: s["col"] for s in owned}
             self.assertEqual(cols_by_id["F16"], 19)
             self.assertEqual(cols_by_id["G16"], 19)
@@ -161,11 +161,11 @@ class DuneSeatsTests(unittest.TestCase):
                 store.shift_row_j(2)
 
             shifted = store.shift_row_j(-1)
-            self.assertEqual(shifted["j_start_col"], 9)
+            self.assertEqual(shifted["j_start_col"], 10)
             self.assertEqual(shifted["assignments"], {"J19": "att_3", "F19": "att_1"})
 
             reloaded = server.SeatStore(tmp_path).get_public_state()
-            self.assertEqual(reloaded["j_start_col"], 9)
+            self.assertEqual(reloaded["j_start_col"], 10)
             self.assertEqual(reloaded["assignments"], {"J19": "att_3", "F19": "att_1"})
 
             # Clamp at left boundary (col 0)

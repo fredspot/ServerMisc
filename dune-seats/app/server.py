@@ -25,7 +25,7 @@ from urllib.parse import unquote, urlparse
 
 GRID_COLS = 35
 J_TICKET_COUNT = 15
-DEFAULT_J_START_COL = 10  # cols 10..24 -> J25..J11 (dead center of 35 seats)
+DEFAULT_J_START_COL = 11  # cols 11..25 -> J24..J10 (confirmed)
 MAX_HISTORY = 30
 MAX_BODY_BYTES = 64 * 1024
 MAX_ATTENDEES = 60
@@ -109,7 +109,7 @@ def compute_owned_seats(j_start_col: int) -> list[dict[str, Any]]:
     for col in FIXED_G_COLS:
         seats.append({"id": seat_id_for("G", col), "row": "G", "col": col, "num": GRID_COLS - col, "estimated": False})
     for col in range(j_start_col, j_start_col + J_TICKET_COUNT):
-        seats.append({"id": seat_id_for("J", col), "row": "J", "col": col, "num": GRID_COLS - col, "estimated": True})
+        seats.append({"id": seat_id_for("J", col), "row": "J", "col": col, "num": GRID_COLS - col, "estimated": False})
     return seats
 
 
