@@ -5,26 +5,37 @@
     },
     "8443": {
       "HTTPS": true
+    },
+    "10000": {
+      "HTTPS": true
     }
   },
   "Web": {
     "${TS_CERT_DOMAIN}:443": {
       "Handlers": {
-        "/": {
-          "Proxy": "http://127.0.0.1:8096"
+        "/access": {
+          "Proxy": "http://127.0.0.1:8098"
         }
       }
     },
     "${TS_CERT_DOMAIN}:8443": {
       "Handlers": {
         "/": {
-          "Proxy": "http://127.0.0.1:5055"
+          "Proxy": "http://127.0.0.1:3001"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:10000": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://127.0.0.1:3001"
         }
       }
     }
   },
   "AllowFunnel": {
     "${TS_CERT_DOMAIN}:443": true,
-    "${TS_CERT_DOMAIN}:8443": true
+    "${TS_CERT_DOMAIN}:8443": true,
+    "${TS_CERT_DOMAIN}:10000": true
   }
 }

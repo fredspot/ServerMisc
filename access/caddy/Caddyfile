@@ -13,7 +13,13 @@
 	}
 }
 
-skink-sirius.duckdns.org {
+skink-sirius.duckdns.org, fleur.skink-sirius.duckdns.org {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
 	log {
 		output stdout
 		format json
@@ -22,6 +28,14 @@ skink-sirius.duckdns.org {
 
 	handle /_probe/{$PROBE_SECRET} {
 		respond "ok" 200
+	}
+
+	# IP whitelisting portal. Same rate-limited login surface as Tailscale Funnel.
+	handle /access* {
+		reverse_proxy 127.0.0.1:8098 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Real-IP {client_ip}
+		}
 	}
 
 	# One-time join links skip the allowlist: this is how a new IP gets on it.
@@ -56,6 +70,50 @@ skink-sirius.duckdns.org {
 				dial_timeout 10s
 			}
 		}
+	}
+}
+
+jellylog.skink-sirius.duckdns.org {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	log {
+		output stdout
+		format json
+		level INFO
+	}
+
+	reverse_proxy 127.0.0.1:3001 {
+		header_up Host {host}
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+	}
+}
+
+access.skink-sirius.duckdns.org {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	log {
+		output stdout
+		format json
+		level INFO
+	}
+
+	reverse_proxy 127.0.0.1:8098 {
+		header_up Host {host}
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
 	}
 }
 
