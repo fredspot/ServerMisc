@@ -255,7 +255,7 @@ class DuneSeatsTests(unittest.TestCase):
                 host="127.0.0.1",
                 port=0,
                 data_dir=Path(tmp),
-                passcode="sietch-tabr-2026",
+                allowed_users="fred,stella",
                 fail_delay=0.0,
             )
             port = httpd.server_address[1]
@@ -279,7 +279,7 @@ class DuneSeatsTests(unittest.TestCase):
                 code, _, _ = _request(
                     f"{base}/api/auth",
                     method="POST",
-                    payload={"passcode": "sietch-tabr-2026"},
+                    payload={"username": "fred"},
                     headers={"Origin": "https://evil.example"},
                 )
                 self.assertEqual(code, 403)
@@ -288,7 +288,7 @@ class DuneSeatsTests(unittest.TestCase):
                 code, _, _ = _request(
                     f"{base}/api/auth",
                     method="POST",
-                    payload={"passcode": "sietch-tabr-2026"},
+                    payload={"username": "fred"},
                     headers={"Content-Type": "text/plain"},
                 )
                 self.assertEqual(code, 415)
@@ -298,7 +298,7 @@ class DuneSeatsTests(unittest.TestCase):
                     code, _, _ = _request(
                         f"{base}/api/auth",
                         method="POST",
-                        payload={"passcode": "wrong"},
+                        payload={"username": "stranger"},
                         headers={"X-Real-IP": f"2001:db8:abcd:1::{i + 1}"},
                     )
                     self.assertEqual(code, 401)
@@ -306,24 +306,35 @@ class DuneSeatsTests(unittest.TestCase):
                 code, _, _ = _request(
                     f"{base}/api/auth",
                     method="POST",
-                    payload={"passcode": "sietch-tabr-2026"},
+                    payload={"username": "fred"},
                     headers={"X-Real-IP": "2001:db8:abcd:1::9999"},
                 )
                 self.assertEqual(code, 429)
 
-                # Separate IP can authenticate; Secure + SameSite=Strict cookie set over HTTPS proxy
-                code, headers, _ = _request(
+                # Case-insensitive login for Stella works; Secure + SameSite=Strict cookie set
+                code, headers, auth_body = _request(
                     f"{base}/api/auth",
                     method="POST",
-                    payload={"passcode": "sietch-tabr-2026"},
+                    payload={"username": "  Stella  "},
                     headers={"X-Real-IP": "203.0.113.5", "X-Forwarded-Proto": "https"},
                 )
                 self.assertEqual(code, 200)
+                self.assertEqual(auth_body, {"authenticated": True, "user": "stella"})
                 set_cookie = headers["Set-Cookie"]
                 self.assertIn("HttpOnly", set_cookie)
                 self.assertIn("SameSite=Strict", set_cookie)
                 self.assertIn("Secure", set_cookie)
                 cookie = set_cookie.split(";")[0]
+
+                # Fred also works
+                code, _, auth_fred = _request(
+                    f"{base}/api/auth",
+                    method="POST",
+                    payload={"username": "Fred"},
+                    headers={"X-Real-IP": "203.0.113.6"},
+                )
+                self.assertEqual(code, 200)
+                self.assertEqual(auth_fred, {"authenticated": True, "user": "fred"})
 
                 # Malformed JSON types return 400 (never 500)
                 for path, method, bad_payload in [

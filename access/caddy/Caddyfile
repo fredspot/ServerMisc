@@ -59,8 +59,8 @@ skink-sirius.duckdns.org {
 	}
 }
 
-# Lightweight IMAX seating planner for friends (no Gatekeeper IP allowlist;
-# shared passcode is enforced by the app via SEAT_PASSCODE in dune-seats/.env).
+# Lightweight IMAX seating planner (no Gatekeeper IP allowlist;
+# username sign-in is enforced by the app via SEAT_ALLOWED_USERS in dune-seats/.env).
 dune.skink-sirius.duckdns.org {
 	tls {
 		issuer acme {

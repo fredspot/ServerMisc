@@ -3,7 +3,7 @@
 # Runs standalone on fleur (no need to edit root docker-compose.yml):
 #   cd /home/fleur/media-server/dune-seats
 #   cp -n .env.example .env && chmod 600 .env
-#   # Edit .env and set a non-trivial SEAT_PASSCODE
+#   # Edit .env and set SEAT_ALLOWED_USERS (e.g. fred,stella)
 #   docker compose up -d --build
 #
 # Exposed publicly through access/caddy/Caddyfile at:
@@ -27,7 +27,7 @@ services:
       - LISTEN_HOST=0.0.0.0
       - LISTEN_PORT=8099
       - DATA_DIR=/data
-      - SEAT_PASSCODE=${SEAT_PASSCODE:?set SEAT_PASSCODE in dune-seats/.env}
+      - SEAT_ALLOWED_USERS=${SEAT_ALLOWED_USERS:?set SEAT_ALLOWED_USERS in dune-seats/.env}
       - TZ=America/Toronto
     volumes:
       - dune-seats-data:/data

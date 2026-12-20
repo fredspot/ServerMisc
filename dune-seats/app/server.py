@@ -524,21 +524,22 @@ class SeatStore:
 
 
 class AuthManager:
-    """Optional shared-passcode cookie authentication with bounded IP/prefix rate limiting."""
+    """Optional username-list cookie authentication with bounded IP/prefix rate limiting."""
 
     COOKIE_NAME = "dune_seat_auth"
     MAX_FAILURES = 10
     WINDOW_SECONDS = 300
     MAX_TRACKED_KEYS = 4096
 
-    def __init__(self, passcode: str, data_dir: Path, fail_delay: float = 0.5) -> None:
-        self.passcode = passcode.strip()
+    def __init__(self, allowed_users: str, data_dir: Path, fail_delay: float = 0.5) -> None:
+        self.allowed_users = [u.strip().lower() for u in allowed_users.split(",") if u.strip()]
         self.fail_delay = fail_delay
         self._lock = threading.Lock()
         self._failures: dict[str, list[float]] = {}
-        self._token = self._derive_token(data_dir) if self.passcode else ""
+        self._salt = self._load_or_create_salt(data_dir) if self.allowed_users else ""
+        self._tokens = {user: self._sign_user(user) for user in self.allowed_users}
 
-    def _derive_token(self, data_dir: Path) -> str:
+    def _load_or_create_salt(self, data_dir: Path) -> str:
         salt_path = data_dir / ".auth_salt"
         try:
             fd = os.open(salt_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -547,9 +548,13 @@ class AuthManager:
                 fh.write(salt)
                 fh.flush()
                 os.fsync(fh.fileno())
+            return salt
         except FileExistsError:
-            salt = salt_path.read_text(encoding="utf-8").strip()
-        return hmac.new(salt.encode("utf-8"), self.passcode.encode("utf-8"), hashlib.sha256).hexdigest()
+            return salt_path.read_text(encoding="utf-8").strip()
+
+    def _sign_user(self, user: str) -> str:
+        sig = hmac.new(self._salt.encode("utf-8"), user.encode("utf-8"), hashlib.sha256).hexdigest()
+        return f"{user}.{sig}"
 
     @staticmethod
     def _bucket_key(ip: str) -> str:
@@ -577,22 +582,31 @@ class AuthManager:
 
     @property
     def required(self) -> bool:
-        return bool(self.passcode)
+        return bool(self.allowed_users)
 
-    def is_authenticated(self, cookie_header: str | None) -> bool:
+    def current_user(self, cookie_header: str | None) -> str | None:
         if not self.required:
-            return True
+            return None
         if not cookie_header:
-            return False
+            return None
         jar = http.cookies.SimpleCookie()
         try:
             jar.load(cookie_header)
         except http.cookies.CookieError:
-            return False
+            return None
         morsel = jar.get(self.COOKIE_NAME)
         if not morsel:
-            return False
-        return hmac.compare_digest(morsel.value, self._token)
+            return None
+        val = morsel.value
+        for user, expected_token in self._tokens.items():
+            if hmac.compare_digest(val, expected_token):
+                return user
+        return None
+
+    def is_authenticated(self, cookie_header: str | None) -> bool:
+        if not self.required:
+            return True
+        return self.current_user(cookie_header) is not None
 
     def is_rate_limited(self, ip: str) -> bool:
         key = self._bucket_key(ip)
@@ -605,16 +619,21 @@ class AuthManager:
                 self._failures.pop(key, None)
             return len(stamps) >= self.MAX_FAILURES
 
-    def verify_passcode(self, candidate: str, ip: str) -> tuple[bool, str]:
+    def verify_user(self, candidate: str, ip: str) -> tuple[bool, str, str]:
         if not self.required:
-            return True, ""
+            return True, "", ""
         key = self._bucket_key(ip)
         if self.is_rate_limited(ip):
-            return False, "rate_limited"
-        if isinstance(candidate, str) and hmac.compare_digest(candidate.strip(), self.passcode):
+            return False, "rate_limited", ""
+        normalized = candidate.strip().lower() if isinstance(candidate, str) else ""
+        matched_user = None
+        for user in self.allowed_users:
+            if hmac.compare_digest(normalized, user):
+                matched_user = user
+        if matched_user is not None:
             with self._lock:
                 self._failures.pop(key, None)
-            return True, self._token
+            return True, self._tokens[matched_user], matched_user
         now = time.monotonic()
         with self._lock:
             self._prune_locked(now)
@@ -623,7 +642,7 @@ class AuthManager:
             self._failures[key] = stamps
         if self.fail_delay > 0:
             time.sleep(self.fail_delay)
-        return False, "invalid"
+        return False, "invalid", ""
 
 
 class DuneHTTPServer(ThreadingHTTPServer):
@@ -737,7 +756,7 @@ def make_handler(store: SeatStore, auth: AuthManager, index_html: bytes):
         def _require_auth(self) -> bool:
             if auth.is_authenticated(self.headers.get("Cookie")):
                 return True
-            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Passcode required", "auth_required": True})
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Sign-in required", "auth_required": True})
             return False
 
         def _handle_safely(self, fn: Any) -> None:
@@ -770,11 +789,13 @@ def make_handler(store: SeatStore, auth: AuthManager, index_html: bytes):
                     )
                     return
                 if path == "/api/auth/status":
+                    user = auth.current_user(self.headers.get("Cookie"))
                     self._send_json(
                         HTTPStatus.OK,
                         {
                             "auth_required": auth.required,
                             "authenticated": auth.is_authenticated(self.headers.get("Cookie")),
+                            "user": user,
                         },
                     )
                     return
@@ -795,11 +816,11 @@ def make_handler(store: SeatStore, auth: AuthManager, index_html: bytes):
 
                 if path == "/api/auth":
                     body = self._read_json()
-                    passcode = body.get("passcode")
-                    if not isinstance(passcode, str):
-                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "passcode must be a string"})
+                    candidate = body.get("username") if "username" in body else body.get("passcode")
+                    if not isinstance(candidate, str):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username must be a string"})
                         return
-                    ok, result = auth.verify_passcode(passcode, self._client_ip())
+                    ok, result, matched_user = auth.verify_user(candidate, self._client_ip())
                     if not ok:
                         if result == "rate_limited":
                             self._send_json(
@@ -807,7 +828,7 @@ def make_handler(store: SeatStore, auth: AuthManager, index_html: bytes):
                                 {"error": "Too many attempts; try again in a few minutes"},
                             )
                         else:
-                            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Incorrect passcode"})
+                            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unknown user"})
                         return
                     headers: dict[str, str] = {}
                     if result:
@@ -815,7 +836,7 @@ def make_handler(store: SeatStore, auth: AuthManager, index_html: bytes):
                         if self._is_https():
                             cookie += "; Secure"
                         headers["Set-Cookie"] = cookie
-                    self._send_json(HTTPStatus.OK, {"authenticated": True}, headers)
+                    self._send_json(HTTPStatus.OK, {"authenticated": True, "user": matched_user}, headers)
                     return
 
                 if path == "/api/logout":
@@ -898,12 +919,12 @@ def create_server(
     host: str = "0.0.0.0",
     port: int = 8099,
     data_dir: Path | None = None,
-    passcode: str = "",
+    allowed_users: str = "",
     fail_delay: float = 0.5,
 ) -> DuneHTTPServer:
     resolved_dir = data_dir or Path(os.environ.get("DATA_DIR", "/data"))
     store = SeatStore(resolved_dir)
-    auth = AuthManager(passcode, resolved_dir, fail_delay=fail_delay)
+    auth = AuthManager(allowed_users, resolved_dir, fail_delay=fail_delay)
     index_path = STATIC_DIR / "index.html"
     index_html = index_path.read_bytes() if index_path.exists() else b"<h1>Dune Seats</h1>"
     handler_cls = make_handler(store, auth, index_html)
@@ -914,15 +935,15 @@ def main() -> None:
     host = os.environ.get("LISTEN_HOST", "0.0.0.0")
     port = int(os.environ.get("LISTEN_PORT", "8099"))
     data_dir = Path(os.environ.get("DATA_DIR", "/data"))
-    passcode = os.environ.get("SEAT_PASSCODE", "")
-    server = create_server(host=host, port=port, data_dir=data_dir, passcode=passcode)
+    allowed_users = os.environ.get("SEAT_ALLOWED_USERS") or os.environ.get("SEAT_PASSCODE", "")
+    server = create_server(host=host, port=port, data_dir=data_dir, allowed_users=allowed_users)
 
     def _handle_sigterm(_signum: int, _frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _handle_sigterm)
 
-    print(f"dune-seats listening on http://{host}:{port} (auth={'on' if passcode.strip() else 'off'})", flush=True)
+    print(f"dune-seats listening on http://{host}:{port} (auth={'on' if allowed_users.strip() else 'off'})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

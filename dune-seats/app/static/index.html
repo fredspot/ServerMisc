@@ -897,16 +897,16 @@
   </div>
 </div>
 
-<!-- Passcode Gate Modal -->
+<!-- Username Gate Modal -->
 <div class="overlay" id="authOverlay">
   <form class="modal" id="authForm">
     <h2>Dune IMAX · Seat Planner</h2>
-    <p>Enter the shared group passcode to view and edit the seating chart.</p>
+    <p>Enter your username to view and edit the seating chart.</p>
     <div class="field">
-      <label for="passcodeInput">Passcode</label>
-      <input class="input" id="passcodeInput" type="password" autocomplete="current-password" required>
+      <label for="usernameInput">Username</label>
+      <input class="input" id="usernameInput" type="text" autocomplete="username" autocapitalize="none" required>
     </div>
-    <button class="btn btn-primary" id="btnAuthSubmit" type="submit" style="width:100%;">Unlock Seating Chart</button>
+    <button class="btn btn-primary" id="btnAuthSubmit" type="submit" style="width:100%;">Continue</button>
     <div class="error-text" id="authError"></div>
   </form>
 </div>
@@ -1003,7 +1003,7 @@
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && data.auth_required) {
       showAuthGate();
-      throw new Error("Passcode required");
+      throw new Error("Sign-in required");
     }
     if (!res.ok) {
       throw new Error(data.error || `Request failed (${res.status})`);
@@ -1026,13 +1026,13 @@
   function showAuthGate() {
     stopPolling();
     $("authOverlay").classList.add("visible");
-    setTimeout(() => $("passcodeInput").focus(), 50);
+    setTimeout(() => $("usernameInput").focus(), 50);
   }
 
   function hideAuthGate() {
     $("authOverlay").classList.remove("visible");
     $("authError").textContent = "";
-    $("passcodeInput").value = "";
+    $("usernameInput").value = "";
   }
 
   function attendeeById(id) {
@@ -1558,7 +1558,7 @@
       if (seqAtStart !== mutationSeq) return;
       applyState(next, { fromMutation: false });
     } catch (err) {
-      if (err.message !== "Passcode required") setOnline(false);
+      if (err.message !== "Sign-in required") setOnline(false);
     }
   }
 
@@ -1787,7 +1787,7 @@
     try {
       await api("/api/auth", {
         method: "POST",
-        body: JSON.stringify({ passcode: $("passcodeInput").value }),
+        body: JSON.stringify({ username: $("usernameInput").value }),
       });
       await bootAuthenticated();
       hideAuthGate();
