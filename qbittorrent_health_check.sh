@@ -53,7 +53,7 @@ UBUNTU_TORRENT_URL="https://releases.ubuntu.com/22.04.3/ubuntu-22.04.3-desktop-a
 # UBUNTU_TORRENT_URL="https://releases.ubuntu.com/22.04.3/ubuntu-22.04.3-desktop-amd64.iso.torrent"
 
 TEST_TORRENT_NAME="ubuntu-test"
-TEST_DOWNLOAD_DIR="/home/fleur/media-server/qbittorrent/downloads/test"
+TEST_DOWNLOAD_DIR="/mnt/media/downloads/test"
 
 # Timeouts and thresholds
 MAX_WAIT_TIME=300          # Maximum time to wait for download to start (5 minutes)

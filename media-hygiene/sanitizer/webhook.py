@@ -18,7 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Tuple
 
-from sanitize import fetch_arr_language_map, sanitize_file, trigger_jellyfin_refresh
+from sanitize import fetch_arr_language_map, normalize_media_path, sanitize_file, trigger_jellyfin_refresh
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("sanitizer-webhook")
@@ -69,7 +69,7 @@ def extract_paths(source: str, payload: Dict[str, Any]) -> List[str]:
         for k in ("path", "video_path", "media_path"):
             if payload.get(k):
                 paths.append(payload[k])
-    return paths
+    return [normalize_media_path(p) for p in paths]
 
 
 def is_allowed_path(path: str) -> bool:

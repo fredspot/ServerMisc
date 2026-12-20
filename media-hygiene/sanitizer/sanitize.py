@@ -626,6 +626,15 @@ def build_clean_srt_name(video_stem: str, iso1: str, is_forced: bool, is_hi: boo
 
 
 # --------------------------------------------------------------------------- Radarr / Sonarr lookup
+def normalize_media_path(path: str) -> str:
+    """Map unified /data/{tv,movies} paths from *Arr containers to /tv and /movies."""
+    norm = os.path.normpath(path)
+    for prefix, target in (("/data/movies", "/movies"), ("/data/tv", "/tv")):
+        if norm == prefix or norm.startswith(prefix + "/"):
+            return target + norm[len(prefix):]
+    return norm
+
+
 def fetch_arr_language_map(
     radarr_url: str,
     radarr_key: str,
@@ -647,7 +656,9 @@ def fetch_arr_language_map(
                 p = m.get("path")
                 ol = (m.get("originalLanguage") or {}).get("name")
                 if p and ol:
-                    mapping[os.path.normpath(p)] = normalize_lang_2b(ol)
+                    lang = normalize_lang_2b(ol)
+                    mapping[os.path.normpath(p)] = lang
+                    mapping[normalize_media_path(p)] = lang
         except Exception as e:
             log.warning("Radarr originalLanguage fetch failed: %s", e)
 
@@ -658,7 +669,9 @@ def fetch_arr_language_map(
                 p = s.get("path")
                 ol = (s.get("originalLanguage") or {}).get("name")
                 if p and ol:
-                    mapping[os.path.normpath(p)] = normalize_lang_2b(ol)
+                    lang = normalize_lang_2b(ol)
+                    mapping[os.path.normpath(p)] = lang
+                    mapping[normalize_media_path(p)] = lang
         except Exception as e:
             log.warning("Sonarr originalLanguage fetch failed: %s", e)
 

@@ -271,19 +271,25 @@ groups:
           description: "{{ $value | printf \"%.0f\" }} automatic restarts in 30 minutes."
 
       - alert: DiskSpaceLow
-        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/media"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/media"} < 0.10
-        for: 10m
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.15)
+          or
+          (node_filesystem_avail_bytes{mountpoint="/mnt/media"} / node_filesystem_size_bytes{mountpoint="/mnt/media"} < 0.10)
+        for: 5m
         labels: {severity: warning}
         annotations:
-          summary: "Less than 10% free on {{ $labels.mountpoint }}"
+          summary: "Low free space on {{ $labels.mountpoint }}"
           description: "{{ $value | humanizePercentage }} free."
 
       - alert: DiskSpaceCritical
-        expr: node_filesystem_avail_bytes{mountpoint=~"/|/mnt/media"} / node_filesystem_size_bytes{mountpoint=~"/|/mnt/media"} < 0.03
-        for: 5m
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.05)
+          or
+          (node_filesystem_avail_bytes{mountpoint="/mnt/media"} / node_filesystem_size_bytes{mountpoint="/mnt/media"} < 0.03)
+        for: 2m
         labels: {severity: critical}
         annotations:
-          summary: "Less than 3% free on {{ $labels.mountpoint }}"
+          summary: "Critically low free space on {{ $labels.mountpoint }}"
           description: "{{ $value | humanizePercentage }} free."
 
       - alert: MediaMountMissing

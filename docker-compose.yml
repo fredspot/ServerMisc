@@ -1,3 +1,12 @@
+include:
+  - path: ./media-hygiene/docker-compose.yml
+    env_file: ./media-hygiene/.env
+  - path: ./jellylog/docker-compose.yml
+  - path: ./monitoring/docker-compose.yml
+    env_file: ./monitoring/.env
+  - path: ./access/docker-compose.yml
+    env_file: ./access/.env
+
 services:
   vpn:
     image: qmcgaw/gluetun:latest
@@ -7,12 +16,13 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     environment:
-      - VPN_SERVICE_PROVIDER=nordvpn
+      - VPN_SERVICE_PROVIDER=protonvpn
       - VPN_TYPE=wireguard
-      - WIREGUARD_PRIVATE_KEY=${NORDLYNX_PRIVATE_KEY}
+      - WIREGUARD_PRIVATE_KEY=${PROTONVPN_WIREGUARD_PRIVATE_KEY}
       - SERVER_COUNTRIES=Canada
-      - SERVER_CITIES=Montreal
-      - SERVER_CATEGORIES=P2P
+      - PORT_FORWARD_ONLY=on
+      - VPN_PORT_FORWARDING=on
+      - VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c 'wget -O- --retry-connrefused --post-data "json={\"listen_port\":{{PORTS}}}" http://127.0.0.1:8080/api/v2/app/setPreferences 2>&1'
       - FIREWALL_OUTBOUND_SUBNETS=192.168.2.55/32
       - TZ=America/Toronto
       - UPDATER_PERIOD=24h
@@ -60,11 +70,13 @@ services:
       - WEBUI_PORT=8080
     volumes:
       - /home/fleur/media-server/qbittorrent/config:/config
-      - /home/fleur/media-server/qbittorrent/downloads:/downloads
+      - /mnt/media/downloads:/downloads
       - /home/fleur/media-server/audiobookshelf/audiobooks:/audiobooks
     healthcheck:
-      # Check 1: qbittorrent Web UI is accessible | Check 2: Internet connectivity via VPN
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/api/v2/app/version || exit 1 && curl -f https://www.google.com || exit 1"]
+      # Check 1: Web UI responds | Check 2: DHT nodes > 0 proves the BitTorrent UDP path via the
+      # VPN interface (tun0) actually works. curl-to-Google alone misses the case where generic
+      # internet works but torrent traffic is silently dropped because qbt is bound to the wrong NIC.
+      test: ["CMD-SHELL", "curl -fsS --max-time 8 http://127.0.0.1:8080/api/v2/app/version >/dev/null && curl -fsS --max-time 8 http://127.0.0.1:8080/api/v2/transfer/info | jq -e '.dht_nodes > 0' >/dev/null"]
       interval: 30s
       timeout: 15s
       retries: 3
@@ -122,8 +134,7 @@ services:
       - 1.1.1.1
     volumes:
       - /home/fleur/media-server/sonarr/config:/config
-      - /home/fleur/media-server/qbittorrent/downloads:/downloads
-      - /mnt/media/tv:/tv
+      - /mnt/media:/data
     ports:
       - 8989:8989
     restart: unless-stopped
@@ -140,14 +151,13 @@ services:
       - 1.1.1.1
     volumes:
       - /home/fleur/media-server/radarr/config:/config
-      - /home/fleur/media-server/qbittorrent/downloads:/downloads
-      - /mnt/media/movies:/movies
+      - /mnt/media:/data
     ports:
       - 7878:7878
     restart: unless-stopped
 
   jellyfin:
-    image: jellyfin/jellyfin
+    image: jellyfin/jellyfin:12.4
     container_name: jellyfin
     user: "1000:1000"
     init: true
@@ -227,6 +237,7 @@ services:
     environment:
       - AUTOHEAL_CONTAINER_LABEL=autoheal
     restart: unless-stopped
+
 
 volumes:
   tailscale-data:

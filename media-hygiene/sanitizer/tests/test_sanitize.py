@@ -120,6 +120,12 @@ class TestExternalSrtCleanup(unittest.TestCase):
             self.assertTrue(any(a["action"] == "rename_srt" for a in actions))
             self.assertTrue(any(a["action"] == "remove_duplicate_srt" for a in actions))
 
+    def test_normalize_media_path(self):
+        self.assertEqual(S.normalize_media_path("/data/tv/The Sopranos/S01E01.mkv"), "/tv/The Sopranos/S01E01.mkv")
+        self.assertEqual(S.normalize_media_path("/data/movies/Dune (2021)/Dune.mkv"), "/movies/Dune (2021)/Dune.mkv")
+        self.assertEqual(S.normalize_media_path("/tv/The Sopranos/S01E01.mkv"), "/tv/The Sopranos/S01E01.mkv")
+        self.assertEqual(S.normalize_media_path("/data/other/foo.mkv"), "/data/other/foo.mkv")
+
 
 if __name__ == "__main__":
     unittest.main()
