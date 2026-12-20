@@ -1,0 +1,1848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dune IMAX · Seat Planner</title>
+<style>
+  :root {
+    --bg: #0b0c10;
+    --bg-panel: #13161e;
+    --bg-elev: #1a1f2b;
+    --border: #262d3d;
+    --border-strong: #374157;
+    --text: #eef1f7;
+    --text-dim: #929cb2;
+    --sand: #e5a94c;
+    --sand-bright: #f5c774;
+    --sand-dim: rgba(229, 169, 76, 0.16);
+    --sand-glow: rgba(229, 169, 76, 0.35);
+    --seat-other: #232836;
+    --seat-other-border: #2f3647;
+    --ok: #38c172;
+    --danger: #e05d5d;
+
+    --tag-amber: #f59e0b;
+    --tag-sky: #38bdf8;
+    --tag-emerald: #34d399;
+    --tag-rose: #fb7185;
+    --tag-violet: #a78bfa;
+    --tag-teal: #2dd4bf;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: radial-gradient(circle at 50% -10%, #1d1a14 0%, var(--bg) 42%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    min-height: 100vh;
+    padding-bottom: 58px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input, textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  /* Header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 11px 18px;
+    background: rgba(11, 12, 16, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 1.05rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--sand-bright);
+  }
+  .brand-sub {
+    font-size: 0.76rem;
+    color: var(--text-dim);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pill-sand {
+    background: var(--sand-dim);
+    border-color: rgba(229, 169, 76, 0.45);
+    color: var(--sand-bright);
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+  }
+  .live-dot.offline {
+    background: var(--danger);
+    box-shadow: 0 0 8px var(--danger);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  @media (max-width: 640px) {
+    .topbar { padding: 8px 12px; gap: 6px 10px; }
+    .brand h1 { font-size: 0.94rem; }
+    .brand-sub { display: none; }
+    .btn { padding: 5px 9px; font-size: 0.78rem; }
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, transform 0.08s;
+  }
+  .btn:hover:not(:disabled) {
+    background: #232a3a;
+    border-color: var(--sand);
+  }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--sand);
+    border-color: var(--sand-bright);
+    color: #14110b;
+    font-weight: 700;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--sand-bright);
+    border-color: #ffe2a8;
+  }
+  .btn-danger:hover:not(:disabled) {
+    border-color: var(--danger);
+    color: #ff9c9c;
+  }
+  .btn-xs {
+    padding: 3px 8px;
+    font-size: 0.75rem;
+    border-radius: 6px;
+  }
+
+  /* Fixed bottom selection bar (always visible on mobile & desktop!) */
+  .selection-banner {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 18px;
+    background: rgba(24, 21, 16, 0.96);
+    backdrop-filter: blur(10px);
+    border-top: 1.5px solid var(--sand);
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.55);
+    font-size: 0.86rem;
+  }
+  .selection-banner.visible { display: flex; }
+  .selection-banner strong { color: var(--sand-bright); }
+
+  /* Main layout */
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 16px;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 16px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px;
+    }
+  }
+
+  .card {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  }
+  .card + .card { margin-top: 14px; }
+  .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    margin: 0;
+    font-size: 0.86rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .hint {
+    font-size: 0.76rem;
+    color: var(--text-dim);
+  }
+
+  /* Curved IMAX Screen */
+  .screen-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 2px 0 12px;
+  }
+  .screen-arc {
+    width: min(84%, 640px);
+    height: 14px;
+    border-top: 3px solid rgba(245, 199, 116, 0.72);
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    box-shadow: 0 -6px 24px rgba(229, 169, 76, 0.28);
+  }
+  .screen-label {
+    margin-top: 2px;
+    font-size: 0.72rem;
+    letter-spacing: 0.34em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  /* Full IMAX Room Overview Map */
+  .room-scroll {
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .room-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 680px;
+    margin: 0 auto;
+  }
+  .room-row {
+    display: grid;
+    grid-template-columns: 20px repeat(35, minmax(15px, 1fr)) 20px;
+    gap: 3px;
+    align-items: center;
+  }
+  .room-row.aisle-after { margin-bottom: 12px; }
+  .row-lbl {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--text-dim);
+    text-align: center;
+    user-select: none;
+  }
+  .row-lbl.owned-row { color: var(--sand-bright); }
+  .mini-seat {
+    height: 17px;
+    border-radius: 4px 4px 2px 2px;
+    background: var(--seat-other);
+    border: 1px solid var(--seat-other-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.56rem;
+    font-weight: 700;
+    color: transparent;
+    user-select: none;
+    position: relative;
+    transition: transform 0.1s, border-color 0.12s, background 0.12s;
+  }
+  .mini-seat.wheelchair {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-dim);
+    font-size: 0.68rem;
+  }
+  .mini-seat.companion {
+    background: rgba(59, 111, 182, 0.25);
+    border-color: rgba(59, 111, 182, 0.55);
+    color: #8cb9f3;
+    font-size: 0.62rem;
+  }
+  .mini-seat.owned {
+    background: rgba(229, 169, 76, 0.18);
+    border: 1.5px solid var(--sand);
+    color: var(--sand-bright);
+    cursor: pointer;
+  }
+  .mini-seat.owned:hover {
+    transform: scale(1.18);
+    z-index: 3;
+    box-shadow: 0 0 10px var(--sand-glow);
+  }
+  .mini-seat.owned.occupied {
+    background: var(--sand);
+    border-color: var(--sand-bright);
+    color: #14110b;
+  }
+  .mini-seat.owned.drag-over,
+  .mini-seat.owned.selected-seat {
+    outline: 2px solid #ffffff;
+    outline-offset: 1px;
+    z-index: 4;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+    font-size: 0.74rem;
+    color: var(--text-dim);
+    justify-content: center;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  /* Focused "Our Tickets" Drag-and-Drop Board (exact column alignment!) */
+  .focus-scroll {
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+  .focus-board {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: max-content;
+    min-width: 100%;
+  }
+  .focus-row {
+    display: grid;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .focus-row-label {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    background: var(--bg-panel);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    padding-right: 8px;
+    box-shadow: 6px 0 10px -4px rgba(19, 22, 30, 0.95);
+  }
+  .focus-row-name {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--sand-bright);
+    letter-spacing: 0.04em;
+  }
+  .focus-row-meta {
+    font-size: 0.68rem;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .row-j-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .gap-rows {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px dashed var(--border);
+    color: var(--text-dim);
+    font-size: 0.74rem;
+    width: 100%;
+  }
+  .gap-rows-line {
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* Individual seat card */
+  .seat-slot {
+    min-height: 68px;
+    border-radius: 10px;
+    background: rgba(229, 169, 76, 0.06);
+    border: 1.5px dashed rgba(229, 169, 76, 0.42);
+    padding: 5px 5px 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    text-align: center;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+    user-select: none;
+  }
+  .seat-slot:hover {
+    background: rgba(229, 169, 76, 0.13);
+    border-color: var(--sand-bright);
+  }
+  .seat-slot.occupied {
+    background: linear-gradient(180deg, #252b3b 0%, #1b202d 100%);
+    border: 1.5px solid var(--sand);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    cursor: grab;
+  }
+  .seat-slot.occupied:active { cursor: grabbing; }
+  .seat-slot.drag-over {
+    background: rgba(229, 169, 76, 0.28);
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 18px var(--sand-glow);
+  }
+  .seat-slot.selected-seat {
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 3px var(--sand-glow);
+  }
+  .seat-slot.target-ready {
+    border-color: var(--sand-bright);
+    background: rgba(229, 169, 76, 0.12);
+  }
+  .seat-slot.estimated { border-style: dashed; }
+  .seat-slot.estimated.occupied { border-style: solid; }
+
+  .seat-code {
+    font-size: 0.67rem;
+    font-weight: 700;
+    color: var(--sand);
+    letter-spacing: 0.03em;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+  .seat-empty-label {
+    font-size: 0.68rem;
+    color: var(--text-dim);
+    opacity: 0.65;
+    margin: auto 0;
+  }
+  .seat-person {
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--text);
+    word-break: break-word;
+    margin: auto 0;
+    padding: 2px 1px;
+  }
+  .seat-unassign {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 0.85rem;
+    line-height: 1;
+    border-radius: 4px;
+    opacity: 0.7;
+  }
+  .seat-unassign:hover {
+    color: #ff9c9c;
+    background: rgba(224, 93, 93, 0.18);
+    opacity: 1;
+  }
+
+  .seat-ghost {
+    min-height: 68px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.015);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62rem;
+    color: rgba(146, 156, 178, 0.25);
+    user-select: none;
+  }
+
+  /* Color tag dots */
+  .tag-bar {
+    position: absolute;
+    bottom: 0;
+    left: 6px;
+    right: 6px;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+  }
+  .tag-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .c-amber { background: var(--tag-amber); }
+  .c-sky { background: var(--tag-sky); }
+  .c-emerald { background: var(--tag-emerald); }
+  .c-rose { background: var(--tag-rose); }
+  .c-violet { background: var(--tag-violet); }
+  .c-teal { background: var(--tag-teal); }
+
+  /* Right Sidebar: Attendees */
+  .sidebar {
+    position: sticky;
+    top: 66px;
+  }
+  @media (max-width: 980px) {
+    .sidebar { position: static; }
+  }
+  .search-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .input {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.84rem;
+    outline: none;
+  }
+  .input:focus { border-color: var(--sand); }
+
+  .filter-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .tab-btn {
+    padding: 5px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-dim);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: var(--sand-dim);
+    border-color: rgba(229, 169, 76, 0.5);
+    color: var(--sand-bright);
+  }
+
+  .drop-hint {
+    display: none;
+    text-align: center;
+    padding: 6px;
+    margin-bottom: 6px;
+    border-radius: 7px;
+    background: rgba(229, 169, 76, 0.14);
+    border: 1px dashed var(--sand);
+    color: var(--sand-bright);
+    font-size: 0.76rem;
+    font-weight: 600;
+  }
+  .drop-hint.visible { display: block; }
+
+  .attendee-pool {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 58vh;
+    overflow-y: auto;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px dashed transparent;
+    transition: border-color 0.14s, background 0.14s;
+  }
+  .attendee-pool.can-drop {
+    border-color: rgba(229, 169, 76, 0.45);
+  }
+  .attendee-pool.drag-over {
+    border-color: var(--sand);
+    background: rgba(229, 169, 76, 0.1);
+  }
+
+  .att-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    cursor: grab;
+    user-select: none;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .att-chip:hover {
+    border-color: var(--sand);
+    background: #212736;
+  }
+  .att-chip:active { cursor: grabbing; }
+  .att-chip.selected {
+    border-color: #ffffff;
+    background: rgba(229, 169, 76, 0.2);
+    box-shadow: 0 0 0 2px var(--sand-glow);
+  }
+  .att-chip.target-ready {
+    border-color: var(--sand);
+  }
+  .att-chip.seated {
+    opacity: 0.76;
+    border-style: solid;
+    border-color: var(--border);
+  }
+  .att-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .att-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .att-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .seat-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--sand-dim);
+    color: var(--sand-bright);
+    border: 1px solid rgba(229, 169, 76, 0.4);
+  }
+  .icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 5px;
+    font-size: 0.82rem;
+  }
+  .icon-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+
+  .add-form {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Modals */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(6, 7, 10, 0.86);
+    backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .overlay.visible { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 420px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+  }
+  .modal h2 {
+    margin: 0 0 6px;
+    font-size: 1.05rem;
+    color: var(--sand-bright);
+  }
+  .modal p {
+    margin: 0 0 14px;
+    font-size: 0.84rem;
+    color: var(--text-dim);
+  }
+  .field { margin-bottom: 12px; }
+  .field label {
+    display: block;
+    font-size: 0.76rem;
+    color: var(--text-dim);
+    margin-bottom: 5px;
+  }
+  .color-picker {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .color-opt {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-elev);
+    font-size: 0.72rem;
+    color: var(--text-dim);
+  }
+  .color-opt.active {
+    border-color: #ffffff;
+    transform: scale(1.1);
+  }
+  .modal-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .error-text {
+    color: #ff9c9c;
+    font-size: 0.8rem;
+    margin-top: 8px;
+    min-height: 1.1em;
+  }
+  .summary-textarea {
+    width: 100%;
+    min-height: 200px;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.78rem;
+    resize: vertical;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 62px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 80;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: #202634;
+    border: 1px solid var(--sand);
+    color: var(--text);
+    font-size: 0.84rem;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.18s, transform 0.18s;
+    max-width: 90vw;
+    text-align: center;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div>
+      <h1>Dune IMAX · Seats</h1>
+      <div class="brand-sub" id="lastAction">Loading seating chart…</div>
+    </div>
+    <span class="pill pill-sand" id="countPill">0 / 25 seated</span>
+    <span class="pill" title="Auto-syncs every 2 seconds">
+      <span class="live-dot" id="liveDot"></span>
+      <span id="liveText">Live</span>
+    </span>
+  </div>
+  <div class="actions">
+    <button class="btn" id="btnUndo" disabled title="Undo last change (Ctrl+Z)">↶ Undo</button>
+    <button class="btn btn-primary" id="btnCopy" title="Copy seating chart as text">📋 Copy List</button>
+    <button class="btn btn-danger" id="btnClear" disabled title="Unassign everyone (undoable)">Clear All</button>
+  </div>
+</header>
+
+<main class="layout" id="appMain">
+  <div>
+    <!-- Full IMAX Auditorium Room Context -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">IMAX Auditorium Layout (Rows A–K · 35 Seats Wide)</h2>
+        <span class="hint">Seats numbered right → left (35 → 1) · Click or drop on gold seats</span>
+      </div>
+      <div class="screen-wrap">
+        <div class="screen-arc"></div>
+        <div class="screen-label">S C R E E N</div>
+      </div>
+      <div class="room-scroll" id="roomScroll">
+        <div class="room-grid" id="roomGrid"></div>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--sand); border:1px solid var(--sand-bright);"></span> Seated</span>
+        <span class="legend-item"><span class="swatch" style="background:rgba(229,169,76,0.18); border:1.5px solid var(--sand);"></span> Our Open Ticket</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--seat-other); border:1px solid var(--seat-other-border);"></span> Other Seats</span>
+        <span class="legend-item"><span style="color:var(--text-dim);">♿</span> Accessible (Row E)</span>
+      </div>
+    </section>
+
+    <!-- Focused Drag-and-Drop Ticket Grid -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Our 25 Tickets · Drag &amp; Drop or Tap to Place</h2>
+        <span class="hint">Exact horizontal alignment · Drag onto an occupied seat to swap</span>
+      </div>
+      <div class="focus-scroll" id="focusScroll">
+        <div class="focus-board" id="focusBoard"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Attendees Sidebar -->
+  <aside class="card sidebar">
+    <div class="card-header" style="margin-bottom:8px;">
+      <h2 class="card-title">Attendees (<span id="attTotal">0</span>)</h2>
+      <span class="hint" id="unassignedCount">0 left</span>
+    </div>
+    <div class="search-row">
+      <input class="input" id="searchInput" type="search" placeholder="Filter names…" autocomplete="off">
+    </div>
+    <div class="filter-tabs">
+      <button class="tab-btn active" id="tabUnassigned" data-filter="unassigned">Unassigned</button>
+      <button class="tab-btn" id="tabAll" data-filter="all">All People</button>
+    </div>
+    <div class="drop-hint" id="dropHint">Drop here to unassign seat</div>
+    <div class="attendee-pool" id="attendeePool"></div>
+    <form class="add-form" id="addAttendeeForm">
+      <input class="input" id="newAttendeeInput" type="text" maxlength="40" placeholder="Add attendee…" autocomplete="off">
+      <button class="btn" id="btnAddAttendee" type="submit">+ Add</button>
+    </form>
+  </aside>
+</main>
+
+<!-- Fixed bottom selection bar -->
+<div class="selection-banner" id="selectionBanner">
+  <span id="selectionText"></span>
+  <div style="display:flex; gap:8px; flex-shrink:0;">
+    <button class="btn btn-xs btn-danger" id="btnBannerUnassign" style="display:none;">Unassign</button>
+    <button class="btn btn-xs" id="btnBannerCancel">Cancel</button>
+  </div>
+</div>
+
+<!-- Passcode Gate Modal -->
+<div class="overlay" id="authOverlay">
+  <form class="modal" id="authForm">
+    <h2>Dune IMAX · Seat Planner</h2>
+    <p>Enter the shared group passcode to view and edit the seating chart.</p>
+    <div class="field">
+      <label for="passcodeInput">Passcode</label>
+      <input class="input" id="passcodeInput" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-primary" id="btnAuthSubmit" type="submit" style="width:100%;">Unlock Seating Chart</button>
+    <div class="error-text" id="authError"></div>
+  </form>
+</div>
+
+<!-- Edit Attendee Modal -->
+<div class="overlay" id="editOverlay">
+  <form class="modal" id="editForm">
+    <h2>Edit Attendee</h2>
+    <p>Rename or add a color tag to visually group couples or friends.</p>
+    <div class="field">
+      <label for="editNameInput">Name</label>
+      <input class="input" id="editNameInput" type="text" maxlength="40" required>
+    </div>
+    <div class="field">
+      <label>Group Color Tag</label>
+      <div class="color-picker" id="colorPicker"></div>
+    </div>
+    <div class="error-text" id="editError"></div>
+    <div class="modal-actions">
+      <button class="btn btn-danger" type="button" id="btnDeleteAttendee">Delete</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn" type="button" id="btnCancelEdit">Cancel</button>
+        <button class="btn btn-primary" id="btnSaveEdit" type="submit">Save</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- Copy Summary Fallback Modal -->
+<div class="overlay" id="copyOverlay">
+  <div class="modal">
+    <h2>Seating Summary</h2>
+    <p>Select and copy the summary below to share in group chat.</p>
+    <textarea class="summary-textarea" id="copyTextarea" readonly></textarea>
+    <div class="modal-actions" style="justify-content:flex-end;">
+      <button class="btn" type="button" id="btnCloseCopy">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const COLORS = [
+    { id: "", label: "None" },
+    { id: "amber", label: "Amber" },
+    { id: "sky", label: "Sky" },
+    { id: "emerald", label: "Emerald" },
+    { id: "rose", label: "Rose" },
+    { id: "violet", label: "Violet" },
+    { id: "teal", label: "Teal" },
+  ];
+
+  let state = null;
+  let filterMode = "unassigned";
+  let searchTerm = "";
+  let selectedAttendeeId = null;
+  let selectedSeatId = null;
+  let dragging = null; // { attendeeId, fromSeatId }
+  let editingAttendeeId = null;
+  let editingColor = "";
+  let pollTimer = null;
+  let toastTimer = null;
+  let mutationSeq = 0;
+  let mutationInFlight = false;
+  let didInitialCenter = false;
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function setOnline(ok) {
+    $("liveDot").classList.toggle("offline", !ok);
+    $("liveText").textContent = ok ? "Live" : "Reconnecting…";
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data.auth_required) {
+      showAuthGate();
+      throw new Error("Passcode required");
+    }
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  async function runMutation(path, options = {}) {
+    mutationSeq += 1;
+    mutationInFlight = true;
+    try {
+      const next = await api(path, options);
+      applyState(next, { fromMutation: true });
+      return next;
+    } finally {
+      mutationInFlight = false;
+    }
+  }
+
+  function showAuthGate() {
+    stopPolling();
+    $("authOverlay").classList.add("visible");
+    setTimeout(() => $("passcodeInput").focus(), 50);
+  }
+
+  function hideAuthGate() {
+    $("authOverlay").classList.remove("visible");
+    $("authError").textContent = "";
+    $("passcodeInput").value = "";
+  }
+
+  function attendeeById(id) {
+    return state?.attendees.find((a) => a.id === id) || null;
+  }
+
+  function seatOfAttendee(attendeeId) {
+    if (!state) return null;
+    for (const [sid, aid] of Object.entries(state.assignments)) {
+      if (aid === attendeeId) return sid;
+    }
+    return null;
+  }
+
+  function initials(name) {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "?";
+    if (parts.length === 1) return Array.from(parts[0]).slice(0, 2).join("").toUpperCase();
+    return (Array.from(parts[0])[0] + Array.from(parts[parts.length - 1])[0]).toUpperCase();
+  }
+
+  function clearSelection() {
+    selectedAttendeeId = null;
+    selectedSeatId = null;
+  }
+
+  function setSelectedAttendee(attendeeId) {
+    selectedAttendeeId = attendeeId;
+    selectedSeatId = null;
+    renderAll();
+  }
+
+  function setSelectedSeat(seatId) {
+    selectedSeatId = seatId;
+    selectedAttendeeId = null;
+    renderAll();
+  }
+
+  function setDragging(info) {
+    dragging = info;
+    const fromSeat = Boolean(info && info.fromSeatId);
+    $("dropHint").classList.toggle("visible", fromSeat);
+    $("attendeePool").classList.toggle("can-drop", fromSeat);
+  }
+
+  function renderSelectionBanner() {
+    const banner = $("selectionBanner");
+    if (!state) {
+      banner.classList.remove("visible");
+      return;
+    }
+    if (selectedAttendeeId) {
+      const att = attendeeById(selectedAttendeeId);
+      if (!att) {
+        selectedAttendeeId = null;
+        banner.classList.remove("visible");
+        return;
+      }
+      const curSeat = seatOfAttendee(att.id);
+      if (curSeat) {
+        $("selectionText").innerHTML = `Selected <strong>${escapeHtml(att.name)}</strong> (in <strong>${escapeHtml(curSeat)}</strong>) — tap another seat to move or swap.`;
+        $("btnBannerUnassign").style.display = "inline-flex";
+      } else {
+        $("selectionText").innerHTML = `Selected <strong>${escapeHtml(att.name)}</strong> — tap any highlighted seat to place.`;
+        $("btnBannerUnassign").style.display = "none";
+      }
+      banner.classList.add("visible");
+      return;
+    }
+    if (selectedSeatId) {
+      $("selectionText").innerHTML = `Selected seat <strong>${escapeHtml(selectedSeatId)}</strong> — tap an attendee to place here.`;
+      $("btnBannerUnassign").style.display = "none";
+      banner.classList.add("visible");
+      return;
+    }
+    banner.classList.remove("visible");
+  }
+
+  async function assignSeat(attendeeId, seatId) {
+    if (seatOfAttendee(attendeeId) === seatId) {
+      clearSelection();
+      renderAll();
+      return;
+    }
+    try {
+      clearSelection();
+      await runMutation("/api/assign", {
+        method: "POST",
+        body: JSON.stringify({ attendee_id: attendeeId, seat_id: seatId }),
+      });
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function unassignSeat({ attendeeId = null, seatId = null }) {
+    try {
+      clearSelection();
+      await runMutation("/api/unassign", {
+        method: "POST",
+        body: JSON.stringify({ attendee_id: attendeeId, seat_id: seatId }),
+      });
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function shiftRowJ(delta) {
+    if (mutationInFlight) return;
+    try {
+      await runMutation("/api/shift-j", {
+        method: "POST",
+        body: JSON.stringify({ delta }),
+      });
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function bindSeatInteractions(el, seatId, occupantId) {
+    if (occupantId) {
+      el.draggable = true;
+      el.addEventListener("dragstart", (e) => {
+        setDragging({ attendeeId: occupantId, fromSeatId: seatId });
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", occupantId);
+      });
+      el.addEventListener("dragend", () => {
+        setDragging(null);
+        document.querySelectorAll(".drag-over").forEach((n) => n.classList.remove("drag-over"));
+      });
+    }
+
+    el.addEventListener("dragover", (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      el.classList.add("drag-over");
+    });
+    el.addEventListener("dragleave", (e) => {
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      el.classList.remove("drag-over");
+    });
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      const fromSeat = dragging?.fromSeatId || null;
+      const attId = dragging?.attendeeId || e.dataTransfer.getData("text/plain");
+      setDragging(null);
+      if (attId && fromSeat !== seatId) assignSeat(attId, seatId);
+    });
+
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".seat-unassign")) return;
+      if (selectedAttendeeId) {
+        if (selectedAttendeeId === occupantId) {
+          setSelectedAttendee(null);
+        } else {
+          assignSeat(selectedAttendeeId, seatId);
+        }
+      } else if (occupantId) {
+        setSelectedAttendee(occupantId);
+      } else if (selectedSeatId === seatId) {
+        setSelectedSeat(null);
+      } else {
+        setSelectedSeat(seatId);
+      }
+    });
+  }
+
+  function renderFullRoom() {
+    const grid = $("roomGrid");
+    grid.innerHTML = "";
+    const ownedByRowCol = new Map();
+    for (const s of state.owned_seats) {
+      ownedByRowCol.set(`${s.row}:${s.col}`, s);
+    }
+
+    for (const rowDef of state.theater_rows) {
+      const rowEl = document.createElement("div");
+      rowEl.className = "room-row" + (rowDef.aisle_after ? " aisle-after" : "");
+      const hasOwned = rowDef.row === "F" || rowDef.row === "G" || rowDef.row === "J";
+
+      const leftLbl = document.createElement("div");
+      leftLbl.className = "row-lbl" + (hasOwned ? " owned-row" : "");
+      leftLbl.textContent = rowDef.row;
+      rowEl.appendChild(leftLbl);
+
+      const wheelCols = new Set(rowDef.wheelchair_cols || []);
+      const compCols = new Set(rowDef.companion_cols || []);
+
+      for (let c = 0; c < state.grid_cols; c++) {
+        if (c < rowDef.start_col || c > rowDef.end_col) {
+          rowEl.appendChild(document.createElement("div"));
+          continue;
+        }
+        const cell = document.createElement("div");
+        cell.className = "mini-seat";
+
+        if (wheelCols.has(c)) {
+          cell.classList.add("wheelchair");
+          cell.textContent = "♿";
+          cell.title = `Row ${rowDef.row} wheelchair spot`;
+        } else if (compCols.has(c)) {
+          cell.classList.add("companion");
+          cell.textContent = "♿";
+          cell.title = `Row ${rowDef.row} accessible seat`;
+        } else {
+          const owned = ownedByRowCol.get(`${rowDef.row}:${c}`);
+          if (owned) {
+            const occId = state.assignments[owned.id] || null;
+            const occ = occId ? attendeeById(occId) : null;
+            const validOccId = occ ? occ.id : null;
+            cell.classList.add("owned");
+            if (occ) {
+              cell.classList.add("occupied");
+              cell.textContent = initials(occ.name);
+              cell.title = `${owned.id}: ${occ.name} (drag or click to move/swap)`;
+            } else {
+              cell.title = `${owned.id}: Open ticket`;
+            }
+            if ((selectedAttendeeId && validOccId === selectedAttendeeId) || selectedSeatId === owned.id) {
+              cell.classList.add("selected-seat");
+            }
+            bindSeatInteractions(cell, owned.id, validOccId);
+          } else {
+            const seatNum = state.grid_cols - c;
+            cell.title = `${rowDef.row}${seatNum} (not our ticket)`;
+          }
+        }
+        rowEl.appendChild(cell);
+      }
+
+      const rightLbl = document.createElement("div");
+      rightLbl.className = "row-lbl" + (hasOwned ? " owned-row" : "");
+      rightLbl.textContent = rowDef.row;
+      rowEl.appendChild(rightLbl);
+
+      grid.appendChild(rowEl);
+    }
+  }
+
+  function renderFocusedBoard() {
+    const board = $("focusBoard");
+    board.innerHTML = "";
+
+    const ownedCols = state.owned_seats.map((s) => s.col);
+    const minCol = Math.min(...ownedCols);
+    const maxCol = Math.max(...ownedCols);
+    const colCount = maxCol - minCol + 1;
+    const gridTemplate = `94px repeat(${colCount}, minmax(56px, 1fr))`;
+
+    const ownedByKey = new Map();
+    for (const s of state.owned_seats) {
+      ownedByKey.set(`${s.row}:${s.col}`, s);
+    }
+
+    const buildRow = (rowLetter, metaText, extraNode = null) => {
+      const rowEl = document.createElement("div");
+      rowEl.className = "focus-row";
+      rowEl.style.gridTemplateColumns = gridTemplate;
+
+      const labelWrap = document.createElement("div");
+      labelWrap.className = "focus-row-label";
+      const title = document.createElement("div");
+      title.className = "focus-row-name";
+      title.textContent = `Row ${rowLetter}`;
+      const meta = document.createElement("div");
+      meta.className = "focus-row-meta";
+      meta.textContent = metaText;
+      labelWrap.append(title, meta);
+      if (extraNode) labelWrap.appendChild(extraNode);
+      rowEl.appendChild(labelWrap);
+
+      for (let c = minCol; c <= maxCol; c++) {
+        const owned = ownedByKey.get(`${rowLetter}:${c}`);
+        if (!owned) {
+          const ghost = document.createElement("div");
+          ghost.className = "seat-ghost";
+          ghost.textContent = `${rowLetter}${state.grid_cols - c}`;
+          rowEl.appendChild(ghost);
+          continue;
+        }
+        const occId = state.assignments[owned.id] || null;
+        const occ = occId ? attendeeById(occId) : null;
+        const validOccId = occ ? occ.id : null;
+
+        const slot = document.createElement("div");
+        slot.className = "seat-slot" + (owned.estimated ? " estimated" : "");
+        if (occ) slot.classList.add("occupied");
+        if (selectedAttendeeId) {
+          if (validOccId === selectedAttendeeId) slot.classList.add("selected-seat");
+          else slot.classList.add("target-ready");
+        } else if (selectedSeatId === owned.id) {
+          slot.classList.add("selected-seat");
+        }
+
+        const header = document.createElement("div");
+        header.className = "seat-code";
+        const codeSpan = document.createElement("span");
+        codeSpan.textContent = owned.id;
+        header.appendChild(codeSpan);
+
+        if (occ) {
+          const xBtn = document.createElement("button");
+          xBtn.className = "seat-unassign";
+          xBtn.type = "button";
+          xBtn.title = `Unassign ${occ.name}`;
+          xBtn.textContent = "×";
+          xBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            unassignSeat({ attendeeId: occ.id, seatId: owned.id });
+          });
+          header.appendChild(xBtn);
+        }
+        slot.appendChild(header);
+
+        if (occ) {
+          const nameDiv = document.createElement("div");
+          nameDiv.className = "seat-person";
+          nameDiv.textContent = occ.name;
+          slot.appendChild(nameDiv);
+          if (occ.color) {
+            const bar = document.createElement("div");
+            bar.className = `tag-bar c-${occ.color}`;
+            slot.appendChild(bar);
+          }
+        } else {
+          const empty = document.createElement("div");
+          empty.className = "seat-empty-label";
+          empty.textContent = "Open";
+          slot.appendChild(empty);
+        }
+
+        bindSeatInteractions(slot, owned.id, validOccId);
+        rowEl.appendChild(slot);
+      }
+      return rowEl;
+    };
+
+    const fSeats = state.owned_seats.filter((s) => s.row === "F");
+    const gSeats = state.owned_seats.filter((s) => s.row === "G");
+    const jSeats = state.owned_seats.filter((s) => s.row === "J");
+
+    board.appendChild(buildRow("F", `${fSeats[0].id}–${fSeats[fSeats.length - 1].id}`));
+    board.appendChild(buildRow("G", `${gSeats[0].id}–${gSeats[gSeats.length - 1].id}`));
+
+    const gap = document.createElement("div");
+    gap.className = "gap-rows";
+    gap.innerHTML = `<span class="gap-rows-line"></span><span>Rows H &amp; I (2 rows between G and J)</span><span class="gap-rows-line"></span>`;
+    board.appendChild(gap);
+
+    const jControls = document.createElement("div");
+    jControls.className = "row-j-controls";
+    const btnLeft = document.createElement("button");
+    btnLeft.className = "btn btn-xs";
+    btnLeft.type = "button";
+    btnLeft.textContent = "◀";
+    btnLeft.title = "Shift Row J tickets left (higher seat numbers)";
+    btnLeft.disabled = state.j_start_col <= state.j_min_col;
+    btnLeft.addEventListener("click", () => shiftRowJ(-1));
+
+    const btnRight = document.createElement("button");
+    btnRight.className = "btn btn-xs";
+    btnRight.type = "button";
+    btnRight.textContent = "▶";
+    btnRight.title = "Shift Row J tickets right (lower seat numbers)";
+    btnRight.disabled = state.j_start_col >= state.j_max_col;
+    btnRight.addEventListener("click", () => shiftRowJ(1));
+
+    jControls.append(btnLeft, btnRight);
+    board.appendChild(buildRow("J", `${jSeats[0].id}–${jSeats[jSeats.length - 1].id} (est.)`, jControls));
+  }
+
+  function renderAttendees() {
+    const pool = $("attendeePool");
+    pool.innerHTML = "";
+
+    const assignedByAtt = new Map();
+    for (const [sid, aid] of Object.entries(state.assignments)) {
+      assignedByAtt.set(aid, sid);
+    }
+
+    const total = state.attendees.length;
+    const seatedCount = assignedByAtt.size;
+    const unassignedTotal = total - seatedCount;
+
+    $("attTotal").textContent = String(total);
+    $("unassignedCount").textContent = `${unassignedTotal} unassigned`;
+    $("countPill").textContent = `${seatedCount} / ${state.owned_seats.length} seated`;
+
+    const query = searchTerm.trim().toLowerCase();
+    const list = state.attendees.filter((a) => {
+      if (filterMode === "unassigned" && assignedByAtt.has(a.id)) return false;
+      if (query && !a.name.toLowerCase().includes(query)) return false;
+      return true;
+    });
+
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.style.padding = "14px 8px";
+      empty.style.textAlign = "center";
+      empty.textContent = filterMode === "unassigned" && !query
+        ? "Everyone is seated!"
+        : "No matching attendees.";
+      pool.appendChild(empty);
+      return;
+    }
+
+    for (const att of list) {
+      const seatId = assignedByAtt.get(att.id) || null;
+      const chip = document.createElement("div");
+      chip.className =
+        "att-chip" +
+        (seatId ? " seated" : "") +
+        (selectedAttendeeId === att.id ? " selected" : "") +
+        (selectedSeatId ? " target-ready" : "");
+      chip.draggable = true;
+
+      const left = document.createElement("div");
+      left.className = "att-left";
+      if (att.color) {
+        const dot = document.createElement("span");
+        dot.className = `tag-dot c-${att.color}`;
+        left.appendChild(dot);
+      }
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "att-name";
+      nameSpan.textContent = att.name;
+      left.appendChild(nameSpan);
+
+      const right = document.createElement("div");
+      right.className = "att-right";
+      if (seatId) {
+        const badge = document.createElement("span");
+        badge.className = "seat-badge";
+        badge.textContent = seatId;
+        right.appendChild(badge);
+      }
+      const editBtn = document.createElement("button");
+      editBtn.className = "icon-btn";
+      editBtn.type = "button";
+      editBtn.title = `Edit ${att.name}`;
+      editBtn.textContent = "✎";
+      editBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openEditModal(att);
+      });
+      right.appendChild(editBtn);
+
+      chip.append(left, right);
+
+      chip.addEventListener("dragstart", (e) => {
+        setDragging({ attendeeId: att.id, fromSeatId: seatId });
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", att.id);
+      });
+      chip.addEventListener("dragend", () => {
+        setDragging(null);
+        document.querySelectorAll(".drag-over").forEach((n) => n.classList.remove("drag-over"));
+      });
+      chip.addEventListener("click", () => {
+        if (selectedSeatId) {
+          assignSeat(att.id, selectedSeatId);
+        } else {
+          setSelectedAttendee(selectedAttendeeId === att.id ? null : att.id);
+        }
+      });
+
+      pool.appendChild(chip);
+    }
+  }
+
+  function centerScrollContainersOnce() {
+    if (didInitialCenter) return;
+    didInitialCenter = true;
+    requestAnimationFrame(() => {
+      const focusScroll = $("focusScroll");
+      if (focusScroll.scrollWidth > focusScroll.clientWidth) {
+        focusScroll.scrollLeft = Math.round((focusScroll.scrollWidth - focusScroll.clientWidth) / 2);
+      }
+      const roomScroll = $("roomScroll");
+      if (roomScroll.scrollWidth > roomScroll.clientWidth) {
+        roomScroll.scrollLeft = Math.round((roomScroll.scrollWidth - roomScroll.clientWidth) / 2);
+      }
+    });
+  }
+
+  function renderAll() {
+    if (!state) return;
+    const poolScrollTop = $("attendeePool").scrollTop;
+    const focusScrollLeft = $("focusScroll").scrollLeft;
+    const roomScrollLeft = $("roomScroll").scrollLeft;
+
+    $("lastAction").textContent = state.last_action || "Ready";
+    $("btnUndo").disabled = !state.can_undo;
+    $("btnClear").disabled = Object.keys(state.assignments).length === 0;
+    renderSelectionBanner();
+    renderFullRoom();
+    renderFocusedBoard();
+    renderAttendees();
+
+    $("attendeePool").scrollTop = poolScrollTop;
+    $("focusScroll").scrollLeft = focusScrollLeft;
+    $("roomScroll").scrollLeft = roomScrollLeft;
+    centerScrollContainersOnce();
+  }
+
+  function applyState(next, { fromMutation = false } = {}) {
+    if (state && !fromMutation && next.version <= state.version) return;
+    const changed = !state || state.version !== next.version;
+    state = next;
+    if (changed) renderAll();
+  }
+
+  async function pollState() {
+    if (document.hidden || dragging || mutationInFlight) return;
+    const seqAtStart = mutationSeq;
+    try {
+      const next = await api("/api/state");
+      setOnline(true);
+      if (seqAtStart !== mutationSeq) return;
+      applyState(next, { fromMutation: false });
+    } catch (err) {
+      if (err.message !== "Passcode required") setOnline(false);
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(pollState, 2000);
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function openEditModal(att) {
+    editingAttendeeId = att.id;
+    editingColor = att.color || "";
+    $("editNameInput").value = att.name;
+    $("editError").textContent = "";
+    renderColorPicker();
+    $("editOverlay").classList.add("visible");
+    setTimeout(() => $("editNameInput").focus(), 40);
+  }
+
+  function closeEditModal() {
+    editingAttendeeId = null;
+    $("editOverlay").classList.remove("visible");
+  }
+
+  function renderColorPicker() {
+    const wrap = $("colorPicker");
+    wrap.innerHTML = "";
+    for (const c of COLORS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "color-opt" + (c.id ? ` c-${c.id}` : "") + (editingColor === c.id ? " active" : "");
+      btn.title = c.label;
+      if (!c.id) btn.textContent = "∅";
+      btn.addEventListener("click", () => {
+        editingColor = c.id;
+        renderColorPicker();
+      });
+      wrap.appendChild(btn);
+    }
+  }
+
+  function buildSummaryText() {
+    const rows = ["F", "G", "J"];
+    const lines = ["Dune IMAX Seating Chart"];
+    for (const r of rows) {
+      const seats = state.owned_seats.filter((s) => s.row === r);
+      const parts = seats.map((s) => {
+        const aid = state.assignments[s.id];
+        const name = aid ? attendeeById(aid)?.name || "?" : "(open)";
+        return `${s.id}: ${name}`;
+      });
+      const label = r === "J" ? `Row J (est. ${seats[0].id}–${seats[seats.length - 1].id})` : `Row ${r}`;
+      const chunkLines = [];
+      for (let i = 0; i < parts.length; i += 5) {
+        chunkLines.push("  " + parts.slice(i, i + 5).join("  |  "));
+      }
+      lines.push(`\n${label}\n${chunkLines.join("\n")}`);
+    }
+    const seatedIds = new Set(Object.values(state.assignments));
+    const unassigned = state.attendees.filter((a) => !seatedIds.has(a.id)).map((a) => a.name);
+    if (unassigned.length) {
+      lines.push(`\nUnassigned (${unassigned.length}): ${unassigned.join(", ")}`);
+    }
+    return lines.join("\n");
+  }
+
+  async function doUndo() {
+    if (mutationInFlight || !state?.can_undo) return;
+    $("btnUndo").disabled = true;
+    try {
+      const next = await runMutation("/api/undo", { method: "POST", body: "{}" });
+      showToast(next.last_action || "Undid last change");
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  // Drop back onto attendee pool to unassign
+  const poolEl = $("attendeePool");
+  poolEl.addEventListener("dragover", (e) => {
+    if (!dragging || !dragging.fromSeatId) return;
+    e.preventDefault();
+    poolEl.classList.add("drag-over");
+  });
+  poolEl.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget && poolEl.contains(e.relatedTarget)) return;
+    poolEl.classList.remove("drag-over");
+  });
+  poolEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    poolEl.classList.remove("drag-over");
+    if (dragging?.fromSeatId) {
+      const { attendeeId, fromSeatId } = dragging;
+      setDragging(null);
+      unassignSeat({ attendeeId, seatId: fromSeatId });
+    }
+  });
+
+  // Top bar & sidebar events
+  $("btnUndo").addEventListener("click", doUndo);
+
+  $("btnClear").addEventListener("click", async () => {
+    if (mutationInFlight || !state || Object.keys(state.assignments).length === 0) return;
+    if (!confirm("Unassign everyone from their seats? (You can Undo right after.)")) return;
+    try {
+      await runMutation("/api/clear", { method: "POST", body: "{}" });
+      showToast("Cleared all seats");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  $("btnCopy").addEventListener("click", async () => {
+    if (!state) return;
+    const text = buildSummaryText();
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        showToast("Copied seating list to clipboard");
+        return;
+      }
+    } catch {}
+    $("copyTextarea").value = text;
+    $("copyOverlay").classList.add("visible");
+    setTimeout(() => {
+      $("copyTextarea").focus();
+      $("copyTextarea").select();
+    }, 30);
+  });
+
+  $("btnCloseCopy").addEventListener("click", () => $("copyOverlay").classList.remove("visible"));
+  $("copyOverlay").addEventListener("click", (e) => {
+    if (e.target === $("copyOverlay")) $("copyOverlay").classList.remove("visible");
+  });
+
+  $("btnBannerCancel").addEventListener("click", () => {
+    clearSelection();
+    renderAll();
+  });
+  $("btnBannerUnassign").addEventListener("click", () => {
+    if (selectedAttendeeId) unassignSeat({ attendeeId: selectedAttendeeId });
+  });
+
+  $("searchInput").addEventListener("input", (e) => {
+    searchTerm = e.target.value;
+    renderAttendees();
+  });
+
+  for (const tab of [$("tabUnassigned"), $("tabAll")]) {
+    tab.addEventListener("click", () => {
+      filterMode = tab.dataset.filter;
+      $("tabUnassigned").classList.toggle("active", filterMode === "unassigned");
+      $("tabAll").classList.toggle("active", filterMode === "all");
+      renderAttendees();
+    });
+  }
+
+  $("addAttendeeForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (mutationInFlight) return;
+    const name = $("newAttendeeInput").value.trim();
+    if (!name) return;
+    $("btnAddAttendee").disabled = true;
+    try {
+      await runMutation("/api/attendees", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      $("newAttendeeInput").value = "";
+      showToast(`Added ${name}`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      $("btnAddAttendee").disabled = false;
+    }
+  });
+
+  $("editForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!editingAttendeeId || mutationInFlight) return;
+    $("btnSaveEdit").disabled = true;
+    try {
+      await runMutation(`/api/attendees/${encodeURIComponent(editingAttendeeId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: $("editNameInput").value, color: editingColor }),
+      });
+      closeEditModal();
+    } catch (err) {
+      $("editError").textContent = err.message;
+    } finally {
+      $("btnSaveEdit").disabled = false;
+    }
+  });
+
+  $("btnDeleteAttendee").addEventListener("click", async () => {
+    if (!editingAttendeeId || mutationInFlight) return;
+    const att = attendeeById(editingAttendeeId);
+    if (!confirm(`Remove ${att?.name || "this attendee"} from the list?`)) return;
+    try {
+      await runMutation(`/api/attendees/${encodeURIComponent(editingAttendeeId)}`, {
+        method: "DELETE",
+      });
+      closeEditModal();
+    } catch (err) {
+      $("editError").textContent = err.message;
+    }
+  });
+
+  $("btnCancelEdit").addEventListener("click", closeEditModal);
+  $("editOverlay").addEventListener("click", (e) => {
+    if (e.target === $("editOverlay")) closeEditModal();
+  });
+
+  $("authForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submitBtn = $("btnAuthSubmit");
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+    $("authError").textContent = "";
+    try {
+      await api("/api/auth", {
+        method: "POST",
+        body: JSON.stringify({ passcode: $("passcodeInput").value }),
+      });
+      await bootAuthenticated();
+      hideAuthGate();
+    } catch (err) {
+      $("authError").textContent = err.message;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  async function bootAuthenticated() {
+    const initial = await api("/api/state");
+    setOnline(true);
+    applyState(initial, { fromMutation: true });
+    startPolling();
+  }
+
+  async function init() {
+    try {
+      const status = await api("/api/auth/status");
+      if (status.auth_required && !status.authenticated) {
+        showAuthGate();
+        return;
+      }
+      await bootAuthenticated();
+    } catch (err) {
+      $("lastAction").textContent = "Failed to connect — retrying…";
+      setOnline(false);
+      startPolling();
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state) pollState();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if ($("copyOverlay").classList.contains("visible")) $("copyOverlay").classList.remove("visible");
+      else if ($("editOverlay").classList.contains("visible")) closeEditModal();
+      else if (selectedAttendeeId || selectedSeatId) {
+        clearSelection();
+        renderAll();
+      }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      const tag = document.activeElement?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA") {
+        e.preventDefault();
+        doUndo();
+      }
+    }
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -8,10 +8,11 @@
 #   ./deploy.sh --dry-run --all         # preview everything without changing files
 #   ./deploy.sh --monitoring            # sync monitoring/ only (default if no target given)
 #   ./deploy.sh --access                # sync access/ only
+#   ./deploy.sh --dune-seats            # sync dune-seats/ seating planner
 #   ./deploy.sh --tailscale             # sync tailscale/serve-config.json
 #   ./deploy.sh --scripts               # sync jellyfin/qbittorrent helper scripts
 #   ./deploy.sh --compose               # sync root docker-compose.yml (check diff first!)
-#   ./deploy.sh --all                   # sync monitoring + access + tailscale + scripts
+#   ./deploy.sh --all                   # sync monitoring + access + dune-seats + media-hygiene + tailscale + scripts
 
 set -euo pipefail
 
@@ -22,6 +23,7 @@ DO_PULL=false
 DRY_RUN=false
 SYNC_MONITORING=false
 SYNC_ACCESS=false
+SYNC_DUNE_SEATS=false
 SYNC_MEDIA_HYGIENE=false
 SYNC_TAILSCALE=false
 SYNC_SCRIPTS=false
@@ -37,11 +39,12 @@ Options:
   -n, --dry-run  Preview rsync changes without modifying anything
   --monitoring   Sync monitoring/ (Grafana dashboards reload automatically within 30s)
   --access         Sync access/ (Caddy, Gatekeeper, DuckDNS — preserves .env & seeds.json)
+  --dune-seats     Sync dune-seats/ (IMAX seating planner — preserves .env)
   --media-hygiene  Sync media-hygiene/ (Prowlarr, Recyclarr, Media Track Sanitizer, Bazarr config)
   --tailscale      Sync tailscale/serve-config.json
   --scripts      Sync jellyfin/qbittorrent cron & helper scripts
   --compose      Sync root docker-compose.yml (opt-in; verify include: lines first)
-  --all          Sync monitoring + access + tailscale + scripts (excludes root compose)
+  --all          Sync monitoring + access + dune-seats + media-hygiene + tailscale + scripts (excludes root compose)
   -h, --help     Show this help
 EOF
 }
@@ -52,6 +55,7 @@ while [[ $# -gt 0 ]]; do
         -n|--dry-run)  DRY_RUN=true ;;
         --monitoring)  SYNC_MONITORING=true; ANY_TARGET=true ;;
         --access)        SYNC_ACCESS=true; ANY_TARGET=true ;;
+        --dune-seats)    SYNC_DUNE_SEATS=true; ANY_TARGET=true ;;
         --media-hygiene) SYNC_MEDIA_HYGIENE=true; ANY_TARGET=true ;;
         --tailscale)     SYNC_TAILSCALE=true; ANY_TARGET=true ;;
         --scripts)     SYNC_SCRIPTS=true; ANY_TARGET=true ;;
@@ -59,6 +63,7 @@ while [[ $# -gt 0 ]]; do
         --all)
             SYNC_MONITORING=true
             SYNC_ACCESS=true
+            SYNC_DUNE_SEATS=true
             SYNC_MEDIA_HYGIENE=true
             SYNC_TAILSCALE=true
             SYNC_SCRIPTS=true
@@ -119,6 +124,16 @@ if [[ "$SYNC_ACCESS" == true ]]; then
         --exclude='__pycache__/' \
         --exclude='*.pyc' \
         "$REPO_DIR/access/" "$TARGET_DIR/access/"
+fi
+
+if [[ "$SYNC_DUNE_SEATS" == true ]]; then
+    echo "==> Syncing dune-seats/ -> $TARGET_DIR/dune-seats/"
+    rsync "${RSYNC_OPTS[@]}" \
+        --exclude='.env' \
+        --exclude='__pycache__/' \
+        --exclude='*.pyc' \
+        --exclude='.pytest_cache/' \
+        "$REPO_DIR/dune-seats/" "$TARGET_DIR/dune-seats/"
 fi
 
 if [[ "$SYNC_MEDIA_HYGIENE" == true ]]; then

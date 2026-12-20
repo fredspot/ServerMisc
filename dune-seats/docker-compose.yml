@@ -1,0 +1,51 @@
+# Dune IMAX Seat Planner — lightweight real-time seating coordinator.
+#
+# Runs standalone on fleur (no need to edit root docker-compose.yml):
+#   cd /home/fleur/media-server/dune-seats
+#   cp -n .env.example .env && chmod 600 .env
+#   # Edit .env and set a non-trivial SEAT_PASSCODE
+#   docker compose up -d --build
+#
+# Exposed publicly through access/caddy/Caddyfile at:
+#   https://dune.skink-sirius.duckdns.org
+#
+# Full teardown after the movie:
+#   1. cd /home/fleur/media-server/dune-seats && docker compose down -v
+#   2. Remove the dune.skink-sirius.duckdns.org block from access/caddy/Caddyfile
+#   3. Deploy access/ and recreate Caddy:
+#      cd /home/fleur/media-server && docker compose up -d --force-recreate caddy
+
+services:
+  dune-seats:
+    build: .
+    image: dune-seats:local
+    container_name: dune-seats
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8099:8099"
+    environment:
+      - LISTEN_HOST=0.0.0.0
+      - LISTEN_PORT=8099
+      - DATA_DIR=/data
+      - SEAT_PASSCODE=${SEAT_PASSCODE:?set SEAT_PASSCODE in dune-seats/.env}
+      - TZ=America/Toronto
+    volumes:
+      - dune-seats-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8099/healthz', timeout=3).status == 200 else 1)"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  dune-seats-data:
