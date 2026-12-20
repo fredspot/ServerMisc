@@ -1,4 +1,7 @@
 # Recyclarr configuration for fleur (TRaSH Guides — Original Language, WEB-DL/BluRay 1080p)
+# For 4K manual grabs or a future 4K profile, see media-hygiene/4K_RELEASE_GUIDE.md:
+#   Prefer 2160p BluRay x265 10-bit (HDR10 / DV Profile 8) or 2160p WEB-DL + DDP/EAC3 5.1 Atmos (~15–30 GB)
+#   so Android TV DirectPlays untouched 4K HDR; avoid 65+ GB Remux-2160p DV Profile 7 (DOVIWithEL) + TrueHD-only.
 # Preview before applying:
 #   docker exec recyclarr recyclarr sync --preview
 # Apply:
