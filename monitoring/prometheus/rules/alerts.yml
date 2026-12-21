@@ -390,6 +390,14 @@ groups:
           summary: "GPU is above 85 C"
           description: "{{ $value | printf \"%.0f\" }} C."
 
+      - alert: GpuExporterFailing
+        expr: nvidia_smi_last_collect_success == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "GPU metrics exporter cannot read the GTX 1060"
+          description: "nvidia-gpu-exporter has failed to query nvidia-smi for 5 minutes (usually NVML cgroup reset after a systemd reload). Restart nvidia-gpu-exporter."
+
   - name: downloads
     rules:
       - alert: QbitApiDown
