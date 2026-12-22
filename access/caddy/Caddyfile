@@ -116,36 +116,3 @@ access.skink-sirius.duckdns.org {
 		header_up X-Forwarded-Host {host}
 	}
 }
-
-# Lightweight IMAX seating planner (no Gatekeeper IP allowlist;
-# username sign-in is enforced by the app via SEAT_ALLOWED_USERS in dune-seats/.env).
-dune.skink-sirius.duckdns.org {
-	tls {
-		issuer acme {
-			disable_http_challenge
-		}
-	}
-
-	log {
-		output stdout
-		format json
-		level INFO
-	}
-
-	header {
-		X-Robots-Tag "noindex, nofollow"
-		Strict-Transport-Security "max-age=31536000"
-	}
-
-	reverse_proxy 127.0.0.1:8099 {
-		header_up Host {host}
-		header_up X-Real-IP {client_ip}
-		header_up X-Forwarded-For {client_ip}
-		header_up X-Forwarded-Proto {scheme}
-		header_up X-Forwarded-Host {host}
-		transport http {
-			dial_timeout 5s
-			response_header_timeout 10s
-		}
-	}
-}
