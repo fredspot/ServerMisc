@@ -7,23 +7,22 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for _env in "$SCRIPT_DIR/.env" "/home/fleur/ServerMisc/.env"; do
-    [[ -f "$_env" ]] || continue
+for _env in "$SCRIPT_DIR/.env" "/home/fleur/media-server/monitoring/.env" "/home/fred/ServerMisc/.env" "/home/fleur/ServerMisc/.env"; do
+    [[ -f "$_env" && -r "$_env" ]] || continue
     while IFS= read -r _line || [[ -n "$_line" ]]; do
         [[ -z "$_line" || "$_line" == \#* || "$_line" != *=* ]] && continue
         _k="${_line%%=*}"; _v="${_line#*=}"
         _v="${_v%\"}"; _v="${_v#\"}"; _v="${_v%\'}"; _v="${_v#\'}"
         [[ -z "${!_k+x}" ]] && export "$_k=$_v"
     done < "$_env"
-    break
 done
 
 # Configuration
 QBITTORRENT_HOST="localhost"
 QBITTORRENT_PORT="8080"
 QBITTORRENT_URL="http://${QBITTORRENT_HOST}:${QBITTORRENT_PORT}"
-QBITTORRENT_USER="${QBITTORRENT_USER:-fred}"
-QBITTORRENT_PASS="${QBITTORRENT_PASS:?set QBITTORRENT_PASS in .env}"
+QBITTORRENT_USER="${QBITTORRENT_USER:-${QBIT_USER:-fred}}"
+QBITTORRENT_PASS="${QBITTORRENT_PASS:-${QBIT_PASSWORD:?set QBITTORRENT_PASS or QBIT_PASSWORD in .env}}"
 QBITTORRENT_USE_CONTAINER=false
 QBITTORRENT_CONTAINER="qbittorrent"
 
